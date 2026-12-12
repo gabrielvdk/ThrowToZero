@@ -1,48 +1,63 @@
 import { CRICKET_SECTORS } from './dart.js';
 import { getCheckoutSuggestion } from './checkout.js';
 import {
+  canFinishWithTotal,
   createMatch,
   getActiveX01EffectiveScore,
   getThreeDartAverage,
+  isPossibleTurnTotal,
   nextTurn,
   playBotTurn,
   throwDart,
+  throwTurnTotal,
   undo,
 } from './engine.js';
 import {
   createEmptyStats,
   loadStore,
   recordCompletedMatch,
+  renameSavedPlayer,
   saveStore,
   upsertSavedPlayer,
 } from './storage.js';
 import { createWakeLockController } from './wake-lock.js';
 import { ICONS, renderCricketMarkSvg } from './icons.js';
-
-const X01_NUMBERS = [
-  20, 19, 18, 17, 16,
-  15, 14, 13, 12, 11,
-  10, 9, 8, 7, 6,
-  5, 4, 3, 2, 1,
-];
-
-const CRICKET_NUMBERS = [20, 19, 18, 17, 16, 15];
+import {
+  INPUT_MODES,
+  availableInputModes,
+  effectiveInputMode,
+  getCheckoutInfo,
+  getHintDart,
+  renderBoardInput,
+  renderPadInput,
+  renderRowsInput,
+  renderTotalInput,
+} from './input-modes.js';
 
 const THEME_LABELS = { system: 'Systeem', light: 'Licht', dark: 'Donker' };
 
 let store = loadStore();
 
-// Lobby-opstelling
-const initialFirst = store.players[0] || { id: 'player-1', name: 'Speler 1' };
+// Lobby-opstelling: de spelers van het vorige potje staan weer klaar
+const initialRoster = (store.preferences.lastRoster || [])
+  .map((id) => store.players.find((p) => p.id === id))
+  .filter(Boolean)
+  .slice(0, 4)
+  .map((p) => ({ id: p.id, name: p.name, isBot: false }));
+
 const ui = {
   screen: 'lobby', // 'lobby' | 'match'
   modal: null, // null | 'stats' | 'settings' | 'confirm-exit'
   mode: store.preferences.mode || '501',
   doubleOut: store.preferences.doubleOut ?? true,
-  roster: [{ id: initialFirst.id, name: initialFirst.name, isBot: false }],
-  botEnabled: false,
-  botAverage: 50,
+  roster: initialRoster,
+  botEnabled: Boolean(store.preferences.botEnabled),
+  botAverage: store.preferences.botAverage || 50,
   newPlayerDraft: '',
+  editingIdx: null, // index in roster waarvan de naam bewerkt wordt
+  inputMode: store.preferences.inputMode || 'pad',
+  totalDraft: '',
+  finishPrompt: null, // { total } bij Beurttotaal: met de hoeveelste pijl uitgegooid?
   multiplier: 1,
   match: null,
   matchSaved: false,
@@ -86,9 +101,44 @@ function persistPrefs() {
       ...store.preferences,
       mode: ui.mode,
       doubleOut: ui.doubleOut,
+      inputMode: ui.inputMode,
+      lastRoster: ui.roster.map((r) => r.id),
+      botEnabled: ui.botEnabled,
+      botAverage: ui.botAverage,
     },
   };
   saveStore(store);
+}
+
+function commitRename(idx, value) {
+  const entry = ui.roster[idx];
+  ui.editingIdx = null;
+  if (!entry) return render();
+  const clean = String(value || '').trim();
+  if (!clean || clean === entry.name) return render();
+  const res = renameSavedPlayer(store, entry.id, clean);
+  if (res.error === 'exists') {
+    showSnack(`Er is al een speler die ${clean} heet`);
+    return render();
+  }
+  store = res.store;
+  saveStore(store);
+  ui.roster = ui.roster.map((r, i) => (i === idx ? { ...r, name: clean } : r));
+  persistPrefs();
+  render();
+}
+
+function currentInputMode() {
+  return effectiveInputMode(ui.inputMode, ui.match ? ui.match.mode : ui.mode);
+}
+
+function setInputMode(mode) {
+  ui.inputMode = mode;
+  ui.totalDraft = '';
+  ui.finishPrompt = null;
+  ui.multiplier = 1;
+  persistPrefs();
+  render();
 }
 
 function getEffectiveRoster() {
@@ -106,8 +156,9 @@ function getEffectiveRoster() {
 
 function startNewMatch() {
   const roster = getEffectiveRoster();
-  if (!roster.length) {
-    showSnack('Voeg minimaal 1 speler toe');
+  if (!ui.roster.length) {
+    showSnack('Voeg eerst een speler toe');
+    document.getElementById('new-player-input')?.focus();
     return;
   }
   persistPrefs();
@@ -118,6 +169,8 @@ function startNewMatch() {
   });
   ui.matchSaved = false;
   ui.multiplier = 1;
+  ui.totalDraft = '';
+  ui.finishPrompt = null;
   ui.screen = 'match';
   ui.modal = null;
   if (ui.wakeLockEnabled) {
@@ -159,6 +212,7 @@ function handleNextTurn() {
 
   ui.match = nextTurn(ui.match);
   ui.multiplier = 1;
+  ui.totalDraft = '';
 
   const active = ui.match.players[ui.match.activePlayerIndex];
   if (active?.isBot && !ui.match.finished) {
@@ -172,7 +226,58 @@ function handleUndo() {
   ui.match = undo(ui.match);
   ui.matchSaved = false;
   ui.multiplier = 1;
+  ui.totalDraft = '';
+  ui.finishPrompt = null;
   render();
+}
+
+/* Beurttotaal */
+
+function handleTotalKey(key) {
+  if (key === 'back') {
+    ui.totalDraft = ui.totalDraft.slice(0, -1);
+  } else if (ui.totalDraft.length < 3) {
+    const candidate = (ui.totalDraft + key).replace(/^0+(?=\d)/, '');
+    if (Number(candidate) > 180) {
+      showSnack('Maximaal 180 per beurt');
+      return;
+    }
+    ui.totalDraft = candidate;
+  }
+  render();
+}
+
+function submitTotal(total, dartsUsed = 3) {
+  const match = ui.match;
+  const active = match.players[match.activePlayerIndex];
+  ui.match = throwTurnTotal(match, total, dartsUsed);
+  ui.totalDraft = '';
+  ui.finishPrompt = null;
+  if (ui.match.finished) return render();
+  if (ui.match.currentTurn.busted) showSnack(`Bust! ${active.name} blijft op ${active.x01.score}`);
+  handleNextTurn();
+}
+
+function handleTotalConfirm(totalArg) {
+  const match = ui.match;
+  if (!match || match.finished || match.currentTurn.darts.length > 0) return;
+  const total = totalArg ?? (ui.totalDraft === '' ? null : Number(ui.totalDraft));
+  if (total === null) {
+    showSnack('Tik eerst de score van de beurt');
+    return;
+  }
+  if (!isPossibleTurnTotal(total)) {
+    showSnack(`${total} kun je niet met drie pijlen gooien`);
+    return;
+  }
+  if (canFinishWithTotal(match, total)) {
+    // Met de hoeveelste pijl? Alleen vragen als er echt iets te kiezen valt.
+    const options = [1, 2, 3].filter((n) => getCheckoutSuggestion(total, n, match.doubleOut));
+    if (options.length === 1) return submitTotal(total, options[0]);
+    ui.finishPrompt = { total };
+    return render();
+  }
+  submitTotal(total);
 }
 
 function isEffectiveDark() {
@@ -246,9 +351,9 @@ function renderLobby() {
       <div class="lobby-hero">
         <div>
           <h2>Nieuw potje opzetten</h2>
-          <p>Per pijl invoeren · Altijd doorstappen na Volgende</p>
+          <p>${ui.roster.length ? 'Tik op een naam om hem te wijzigen' : 'Wie gooit er mee?'}</p>
         </div>
-        <span class="tag orange">${roster.length === 1 ? 'Solo oefenen' : `${roster.length} spelers`}</span>
+        ${roster.length ? `<span class="tag orange">${roster.length === 1 ? 'Solo oefenen' : `${roster.length} spelers`}</span>` : ''}
       </div>
 
       <div class="lobby-grid">
@@ -294,25 +399,43 @@ function renderLobby() {
               </div>
             `}
           </div>
+
+          <div class="section-label">Invoer</div>
+          <div class="group">
+            <div class="group-row">
+              <div class="mode-grid input-grid">
+                ${availableInputModes(ui.mode).map((m) => `
+                  <button class="mode-btn ${currentInputMode() === m ? 'active' : ''}" data-input-mode="${m}">
+                    <span class="mode-btn-sm">${INPUT_MODES[m].label}</span>
+                    <small>${INPUT_MODES[m].sub}</small>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
         </section>
 
         <section>
           <div class="section-label">Spelers (1 t/m 4)</div>
           <div class="group">
-            ${ui.roster.map((p, idx) => `
+            ${ui.roster.map((p, idx) => ui.editingIdx === idx ? `
+              <form class="group-row add-row editing" data-action="rename-form" data-idx="${idx}">
+                <span class="roster-badge">${idx + 1}</span>
+                <input id="rename-input" type="text" maxlength="24" value="${escapeHtml(p.name)}" enterkeyhint="done" aria-label="Nieuwe naam" autocomplete="off" />
+                <button type="submit" class="icon-btn on-surface" aria-label="Naam opslaan">${ICONS.check}</button>
+              </form>
+            ` : `
               <div class="group-row">
-                <div style="display:flex;align-items:center;gap:12px;">
+                <button class="name-btn" data-edit-player="${idx}" aria-label="Naam van ${escapeHtml(p.name)} wijzigen">
                   <span class="roster-badge">${idx + 1}</span>
-                  <div class="row-main">
-                    <span class="row-title">${escapeHtml(p.name)}</span>
+                  <span class="row-main">
+                    <span class="row-title">${escapeHtml(p.name)} <span class="edit-ic">${ICONS.edit}</span></span>
                     <span class="row-sub">${formatSavedSummary(p.id, p.name)}</span>
-                  </div>
-                </div>
-                ${ui.roster.length > 1 ? `
-                  <button class="icon-btn on-surface" data-remove-player="${idx}" aria-label="Verwijder ${escapeHtml(p.name)}">
-                    ${ICONS.close}
-                  </button>
-                ` : `<span class="tag neutral">Speler 1</span>`}
+                  </span>
+                </button>
+                <button class="icon-btn on-surface" data-remove-player="${idx}" aria-label="Haal ${escapeHtml(p.name)} uit dit potje">
+                  ${ICONS.close}
+                </button>
               </div>
             `).join('')}
 
@@ -337,7 +460,9 @@ function renderLobby() {
                   id="new-player-input"
                   type="text"
                   maxlength="24"
-                  placeholder="Speler toevoegen..."
+                  placeholder="${ui.roster.length ? 'Speler toevoegen…' : 'Naam van de eerste speler…'}"
+                  enterkeyhint="done"
+                  autocomplete="off"
                   value="${escapeHtml(ui.newPlayerDraft)}"
                 />
                 <button type="submit" class="icon-btn on-surface" aria-label="Speler toevoegen">
@@ -383,9 +508,9 @@ function renderLobby() {
       </div>
     </main>
 
-    <button class="fab-start" data-action="start-match">
+    <button class="fab-start ${ui.roster.length ? '' : 'waiting'}" data-action="start-match">
       ${ICONS.play}
-      <span>Start potje</span>
+      <span>${ui.roster.length ? 'Start potje' : 'Voeg eerst een speler toe'}</span>
     </button>
   `;
 }
@@ -406,7 +531,7 @@ function renderX01Board(match) {
   const soloClass = match.players.length === 1 ? 'solo' : '';
   const activeIdx = match.activePlayerIndex;
   const activePlayer = match.players[activeIdx];
-  const dartsLeft = Math.max(0, 3 - match.currentTurn.darts.length);
+  const checkoutLabels = { now: 'Uitgooien', next: 'Volgende beurt', later: 'Kan uit' };
 
   return `
     <div class="board-pane">
@@ -416,9 +541,7 @@ function renderX01Board(match) {
           const displayScore = isActive ? getActiveX01EffectiveScore(match) : p.x01.score;
           const avg = getThreeDartAverage(p, match.mode, match.currentTurn, isActive);
           const lastTurn = p.x01.turns[p.x01.turns.length - 1];
-          const checkout = isActive && !match.currentTurn.busted && dartsLeft > 0
-            ? getCheckoutSuggestion(displayScore, dartsLeft, match.doubleOut)
-            : null;
+          const checkout = getCheckoutInfo(match, idx);
 
           return `
             <article class="player-card ${isActive ? 'active' : ''}">
@@ -433,10 +556,10 @@ function renderX01Board(match) {
               <div class="player-score tabular">${displayScore}</div>
 
               ${checkout ? `
-                <div class="checkout-box">
-                  <span>Uitgooien</span>
+                <div class="checkout-box ${checkout.kind}">
+                  <span>${checkoutLabels[checkout.kind]}</span>
                   <div class="checkout-route">
-                    ${checkout.map((step) => `<span class="checkout-step">${step}</span>`).join('')}
+                    ${checkout.route.map((step) => `<span class="checkout-step">${step}</span>`).join('')}
                   </div>
                 </div>
               ` : ''}
@@ -532,78 +655,55 @@ function renderInputPane(match) {
   const nextIdx = (activeIdx + 1) % match.players.length;
   const nextPlayer = match.players[nextIdx];
   const turn = match.currentTurn;
-  const inputLocked = match.finished || turn.busted || turn.darts.length >= 3 || activePlayer.isBot;
-  const canNext = !match.finished && turn.darts.length >= 1;
-  const prefix = ui.multiplier === 3 ? 'T' : ui.multiplier === 2 ? 'D' : '';
+  const mode = currentInputMode();
+  const locked = match.finished || turn.busted || turn.darts.length >= 3 || activePlayer.isBot;
+  const hint = locked ? null : getHintDart(match);
 
   const nextLabel = match.players.length === 1
     ? 'Volgende beurt'
     : `Volgende → ${nextPlayer.name}`;
 
+  // Bij Beurttotaal is de grote knop "Invoeren" zolang de beurt nog leeg is
+  const totalEntry = mode === 'total' && !activePlayer.isBot && turn.darts.length === 0 && !match.finished;
+  const canNext = totalEntry ? ui.totalDraft !== '' && !ui.finishPrompt : !match.finished && turn.darts.length >= 1;
+  const buttonLabel = totalEntry
+    ? (match.players.length === 1 ? 'Invoeren' : `Invoeren → ${nextPlayer.name}`)
+    : nextLabel;
+
+  let body;
+  if (mode === 'total' && !activePlayer.isBot) {
+    body = renderTotalInput(match, { locked: match.finished, draft: ui.totalDraft, finishPrompt: ui.finishPrompt });
+  } else if (mode === 'rows') {
+    body = renderRowsInput(match, { locked, hint });
+  } else if (mode === 'board') {
+    body = renderBoardInput(match, { locked, hint });
+  } else {
+    body = renderPadInput(match, { locked, multiplier: ui.multiplier, hint });
+  }
+
+  const showSlots = !(mode === 'total' && !activePlayer.isBot);
+
   return `
-    <section class="input-pane">
-      <div class="dart-slots">
-        ${[0, 1, 2].map((slotIdx) => {
-          const dart = turn.darts[slotIdx];
-          const isNext = !dart && slotIdx === turn.darts.length && !turn.busted && !match.finished;
-          const isBustSlot = turn.busted && slotIdx === turn.darts.length - 1;
-          return `
-            <div class="dart-slot ${dart ? 'filled' : ''} ${isNext ? 'next-up' : ''} ${isBustSlot ? 'busted' : ''}">
-              ${dart ? `<span>${dart.label}</span><small>${dart.points} pt</small>` : `<small>Pijl ${slotIdx + 1}</small>`}
-            </div>
-          `;
-        }).join('')}
-      </div>
-
-      <div class="mult-bar" role="group" aria-label="Vermenigvuldiger">
-        <button class="mult-btn ${ui.multiplier === 1 ? 'active' : ''}" data-mult="1" ${inputLocked ? 'disabled' : ''}>
-          1× Single
-        </button>
-        <button class="mult-btn double ${ui.multiplier === 2 ? 'active' : ''}" data-mult="2" ${inputLocked ? 'disabled' : ''}>
-          2× Double
-        </button>
-        <button class="mult-btn triple ${ui.multiplier === 3 ? 'active' : ''}" data-mult="3" ${inputLocked ? 'disabled' : ''}>
-          3× Triple
-        </button>
-      </div>
-
-      ${match.mode !== 'cricket' ? `
-        <div class="num-grid-x01">
-          ${X01_NUMBERS.map((n) => `
-            <button class="num-btn tabular" data-sector="${n}" ${inputLocked ? 'disabled' : ''}>
-              <span>${prefix}${n}</span>
-              <small>${n * ui.multiplier}</small>
-            </button>
-          `).join('')}
+    <section class="input-pane mode-${mode}">
+      ${showSlots ? `
+        <div class="dart-slots">
+          ${[0, 1, 2].map((slotIdx) => {
+            const dart = turn.darts[slotIdx];
+            const isNext = !dart && slotIdx === turn.darts.length && !turn.busted && !match.finished;
+            const isBustSlot = turn.busted && slotIdx === turn.darts.length - 1;
+            return `
+              <div class="dart-slot ${dart ? 'filled' : ''} ${isNext ? 'next-up' : ''} ${isBustSlot ? 'busted' : ''}">
+                ${dart ? `<span>${dart.label || '–'}</span><small>${dart.points} pt</small>` : `<small>Pijl ${slotIdx + 1}</small>`}
+              </div>
+            `;
+          }).join('')}
         </div>
-      ` : `
-        <div class="num-grid-cricket">
-          ${CRICKET_NUMBERS.map((n) => `
-            <button class="num-btn tabular" data-sector="${n}" ${inputLocked ? 'disabled' : ''}>
-              <span>${prefix}${n}</span>
-              <small>${ui.multiplier} mark${ui.multiplier > 1 ? 's' : ''}</small>
-            </button>
-          `).join('')}
-        </div>
-      `}
+      ` : ''}
 
-      <div class="special-row">
-        <button class="num-btn" data-direct-sector="25" data-direct-mult="1" ${inputLocked ? 'disabled' : ''}>
-          <span>Bull</span>
-          <small>25</small>
-        </button>
-        <button class="num-btn" data-direct-sector="25" data-direct-mult="2" ${inputLocked ? 'disabled' : ''}>
-          <span>DBull</span>
-          <small>50</small>
-        </button>
-        <button class="num-btn miss" data-direct-sector="0" data-direct-mult="1" ${inputLocked ? 'disabled' : ''}>
-          <span>Mis</span>
-          <small>0</small>
-        </button>
-      </div>
+      ${body}
 
-      <button class="next-btn" data-action="next-turn" ${canNext ? '' : 'disabled'}>
-        <span>${escapeHtml(nextLabel)}</span>
+      <button class="next-btn" data-action="${totalEntry ? 'confirm-total' : 'next-turn'}" ${canNext ? '' : 'disabled'}>
+        <span>${escapeHtml(buttonLabel)}</span>
         ${ICONS.next}
       </button>
     </section>
@@ -626,6 +726,10 @@ function renderMatch() {
           </button>
           <span class="tag blue">${modeLabel}</span>
           <span class="tag neutral tabular">Ronde ${match.round}</span>
+          <button class="pill-btn" data-action="cycle-input" title="Wissel van invoer">
+            ${ICONS.input}
+            <span>${INPUT_MODES[currentInputMode()].label}</span>
+          </button>
         </div>
 
         <div class="match-bar-right">
@@ -836,12 +940,51 @@ function render() {
 /* ---------------- Events ---------------- */
 
 appEl.addEventListener('click', (e) => {
-  const target = e.target.closest('button, [data-action]');
-  if (!target) return;
+  const target = e.target.closest('button, [data-action], [data-hit]');
+  if (!target || target.disabled) return;
 
   if (target.dataset.action === 'close-modal-backdrop' && e.target !== target) return;
 
-  const { mode, mult, sector, directSector, directMult, action, removePlayer, addSaved, setTheme: themeVal } = target.dataset;
+  const {
+    mode, mult, sector, directSector, directMult, action, removePlayer, addSaved, setTheme: themeVal,
+    hit, editPlayer, inputMode, totalKey, totalQuick, finishDarts,
+  } = target.dataset;
+
+  if (hit) {
+    const [s, m] = hit.split(':').map(Number);
+    handleThrow(s, m);
+    return;
+  }
+
+  if (editPlayer !== undefined) {
+    ui.editingIdx = Number(editPlayer);
+    render();
+    const input = document.getElementById('rename-input');
+    input?.focus();
+    input?.select();
+    return;
+  }
+
+  if (inputMode) {
+    setInputMode(inputMode);
+    return;
+  }
+
+  if (totalKey !== undefined) {
+    handleTotalKey(totalKey);
+    return;
+  }
+
+  if (totalQuick !== undefined) {
+    ui.totalDraft = totalQuick;
+    handleTotalConfirm(Number(totalQuick));
+    return;
+  }
+
+  if (finishDarts !== undefined && ui.finishPrompt) {
+    submitTotal(ui.finishPrompt.total, Number(finishDarts));
+    return;
+  }
 
   if (mode) {
     ui.mode = mode;
@@ -869,6 +1012,8 @@ appEl.addEventListener('click', (e) => {
   if (removePlayer !== undefined) {
     const idx = Number(removePlayer);
     ui.roster = ui.roster.filter((_, i) => i !== idx);
+    ui.editingIdx = null;
+    persistPrefs();
     render();
     return;
   }
@@ -877,6 +1022,7 @@ appEl.addEventListener('click', (e) => {
     const sp = store.players.find((p) => p.id === addSaved);
     if (sp && getEffectiveRoster().length < 4) {
       ui.roster = [...ui.roster, { id: sp.id, name: sp.name, isBot: false }];
+      persistPrefs();
       render();
     }
     return;
@@ -896,6 +1042,7 @@ appEl.addEventListener('click', (e) => {
     case 'toggle-bot':
       if (ui.roster.length < 4 || ui.botEnabled) {
         ui.botEnabled = !ui.botEnabled;
+        persistPrefs();
         render();
       }
       break;
@@ -905,6 +1052,20 @@ appEl.addEventListener('click', (e) => {
     case 'next-turn':
       handleNextTurn();
       break;
+    case 'confirm-total':
+      handleTotalConfirm();
+      break;
+    case 'cancel-finish':
+      ui.finishPrompt = null;
+      render();
+      break;
+    case 'cycle-input': {
+      const list = availableInputModes(ui.match ? ui.match.mode : ui.mode);
+      const nextMode = list[(list.indexOf(currentInputMode()) + 1) % list.length];
+      setInputMode(nextMode);
+      showSnack(`Invoer: ${INPUT_MODES[nextMode].label}`);
+      break;
+    }
     case 'undo':
       handleUndo();
       break;
@@ -969,6 +1130,12 @@ appEl.addEventListener('input', (e) => {
 });
 
 appEl.addEventListener('submit', (e) => {
+  if (e.target.dataset.action === 'rename-form') {
+    e.preventDefault();
+    const input = document.getElementById('rename-input');
+    commitRename(Number(e.target.dataset.idx), input?.value);
+    return;
+  }
   if (e.target.dataset.action !== 'add-player-form') return;
   e.preventDefault();
   const name = ui.newPlayerDraft.trim();
@@ -982,24 +1149,50 @@ appEl.addEventListener('submit', (e) => {
   saveStore(store);
   if (player && !ui.roster.some((r) => r.name.toLowerCase() === player.name.toLowerCase())) {
     ui.roster = [...ui.roster, { id: player.id, name: player.name, isBot: false }];
+    persistPrefs();
   } else {
     showSnack(`${name} doet al mee`);
   }
   ui.newPlayerDraft = '';
   render();
+  // Meteen de volgende naam kunnen typen
+  document.getElementById('new-player-input')?.focus();
+});
+
+// Naam bewerken: wegtikken slaat op, Escape annuleert
+appEl.addEventListener('focusout', (e) => {
+  if (e.target.id !== 'rename-input' || ui.editingIdx === null) return;
+  // Niet opslaan als de focus naar de opslaan-knop van hetzelfde formulier gaat; die doet submit
+  if (e.relatedTarget && e.target.form?.contains(e.relatedTarget)) return;
+  commitRename(ui.editingIdx, e.target.value);
 });
 
 // Toetsenbord-sneltoetsen voor laptopgebruik
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && ui.editingIdx !== null) {
+    ui.editingIdx = null;
+    render();
+    return;
+  }
   if (ui.screen !== 'match' || !ui.match || ui.modal) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    handleUndo();
+    return;
+  }
+  const totalEntry = currentInputMode() === 'total'
+    && !ui.match.players[ui.match.activePlayerIndex].isBot
+    && ui.match.currentTurn.darts.length === 0;
+  if (totalEntry) {
+    if (/^\d$/.test(e.key)) handleTotalKey(e.key);
+    else if (e.key === 'Backspace') handleTotalKey('back');
+    else if (e.key === 'Enter') handleTotalConfirm();
+    return;
+  }
   if (e.key === 's' || e.key === 'S') { ui.multiplier = 1; render(); }
   else if (e.key === 'd' || e.key === 'D') { ui.multiplier = 2; render(); }
   else if (e.key === 't' || e.key === 'T') { ui.multiplier = 3; render(); }
   else if (e.key === 'Enter') { handleNextTurn(); }
-  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-    e.preventDefault();
-    handleUndo();
-  }
 });
 
 if ('serviceWorker' in navigator) {

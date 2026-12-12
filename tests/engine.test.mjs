@@ -10,12 +10,16 @@ import {
   nextTurn,
   playBotTurn,
   throwDart,
+  throwTurnTotal,
+  isPossibleTurnTotal,
+  canFinishWithTotal,
   undo,
 } from '../src/engine.js';
 import {
   createEmptyStats,
   loadStore,
   recordCompletedMatch,
+  renameSavedPlayer,
   saveStore,
   upsertSavedPlayer,
 } from '../src/storage.js';
@@ -41,6 +45,10 @@ test('checkout suggesties voor Double Out en Straight Out', () => {
   assert.equal(getCheckoutSuggestion(60, 1, true), null);
   assert.deepEqual(getCheckoutSuggestion(60, 1, false), ['T20']);
   assert.deepEqual(getCheckoutSuggestion(180, 3, false), ['T20', 'T20', 'T20']);
+  // Routes zoals op een gewone uitgooitabel
+  assert.deepEqual(getCheckoutSuggestion(35, 3, true), ['3', 'D16']);
+  assert.deepEqual(getCheckoutSuggestion(90, 3, true), ['T18', 'D18']);
+  assert.deepEqual(getCheckoutSuggestion(141, 3, true), ['T20', 'T19', 'D12']);
 });
 
 test('x01 telt per pijl af, stapt niet automatisch door, en vereist bevestiging met Volgende', () => {
@@ -247,4 +255,73 @@ test('storage slaat spelersstatistieken en historie op en negeert botprofielen',
   assert.equal(reloaded.players.some((p) => p.name === 'DartBot'), false);
   assert.equal(reloaded.history.length, 1);
   assert.equal(reloaded.history[0].winnerName, 'Gabriel');
+});
+
+test('geen standaard Speler 1 meer; een ongebruikte oude Speler 1 wordt opgeruimd', () => {
+  const mem = new Map();
+  const fakeStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  assert.equal(loadStore(fakeStorage).players.length, 0);
+
+  mem.set('throw-to-zero:v1', JSON.stringify({
+    players: [
+      { id: 'player-1', name: 'Speler 1', stats: { gamesPlayed: 0 } },
+      { id: 'p-2', name: 'Anna', stats: { gamesPlayed: 3 } },
+    ],
+  }));
+  assert.deepEqual(loadStore(fakeStorage).players.map((p) => p.name), ['Anna']);
+
+  mem.set('throw-to-zero:v1', JSON.stringify({
+    players: [{ id: 'player-1', name: 'Speler 1', stats: { gamesPlayed: 2 } }],
+  }));
+  assert.equal(loadStore(fakeStorage).players.length, 1, 'met gespeelde potjes blijft hij bestaan');
+});
+
+test('speler hernoemen houdt statistieken en weigert dubbele namen', () => {
+  let store = loadStore({ getItem: () => null, setItem: () => {} });
+  const a = upsertSavedPlayer(store, 'Anna'); store = a.store;
+  const t = upsertSavedPlayer(store, 'Tom'); store = t.store;
+  store.players[0].stats.gamesPlayed = 4;
+
+  const ok = renameSavedPlayer(store, a.player.id, '  Annemiek ');
+  assert.equal(ok.error, null);
+  const renamed = ok.store.players.find((p) => p.id === a.player.id);
+  assert.equal(renamed.name, 'Annemiek');
+  assert.equal(renamed.stats.gamesPlayed, 4);
+
+  assert.equal(renameSavedPlayer(ok.store, a.player.id, 'tom').error, 'exists');
+  assert.equal(renameSavedPlayer(ok.store, a.player.id, '   ').error, 'empty');
+});
+
+test('beurttotaal: score, bust, onmogelijk totaal en uitgooien met gekozen pijl', () => {
+  let state = createMatch({ mode: '101', doubleOut: true, players: [{ name: 'A' }, { name: 'B' }] });
+
+  assert.equal(isPossibleTurnTotal(179), false);
+  assert.equal(isPossibleTurnTotal(180), true);
+  assert.equal(throwTurnTotal(state, 179), state, 'onmogelijk totaal doet niets');
+
+  state = throwTurnTotal(state, 60);
+  assert.equal(getActiveX01EffectiveScore(state), 41);
+  assert.equal(state.currentTurn.darts.length, 3);
+  state = nextTurn(state);
+  assert.equal(state.players[0].x01.score, 41);
+  assert.equal(state.players[0].x01.dartsThrown, 3);
+
+  state = throwTurnTotal(state, 100); // B: 101 -> 1 is bust bij Double Out
+  assert.equal(state.currentTurn.busted, true);
+  state = nextTurn(state);
+  assert.equal(state.players[1].x01.score, 101);
+
+  assert.equal(canFinishWithTotal(state, 41), true);
+  state = throwTurnTotal(state, 41, 2);
+  assert.equal(state.finished, true);
+  assert.equal(state.winnerIndex, 0);
+  assert.equal(state.players[0].x01.dartsThrown, 5);
+  assert.equal(state.players[0].x01.highestCheckout, 41);
+
+  // 41 kan niet met één pijl: dan is het geen geldige uitgooi
+  let s2 = createMatch({ mode: '101', doubleOut: true, players: [{ name: 'A' }] });
+  s2 = nextTurn(throwTurnTotal(s2, 60));
+  s2 = throwTurnTotal(s2, 41, 1);
+  assert.equal(s2.finished, false);
+  assert.equal(s2.currentTurn.busted, true);
 });

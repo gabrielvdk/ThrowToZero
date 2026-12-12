@@ -1177,3 +1177,333 @@ button {
   visibility: visible;
   pointer-events: auto;
 }
+
+/* ---------------- Spelers bewerken ---------------- */
+
+.name-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border-radius: 12px;
+  padding: 4px 6px 4px 0;
+}
+
+.name-btn .row-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edit-ic {
+  display: inline-flex;
+  color: var(--on-variant);
+  opacity: 0.55;
+  transition: opacity 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.edit-ic .svg-ic {
+  width: 16px;
+  height: 16px;
+}
+
+.name-btn:hover .edit-ic,
+.name-btn:focus-visible .edit-ic {
+  opacity: 1;
+  color: var(--primary);
+}
+
+.add-row.editing {
+  gap: 12px;
+  border-style: solid;
+  border-color: var(--primary);
+  background: var(--surface-row);
+}
+
+.add-row.editing input {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.fab-start.waiting {
+  background: var(--surface-highest);
+  color: var(--on-variant);
+  box-shadow: none;
+}
+
+/* Invoerkeuze in de lobby: 2×2 */
+.mode-grid.input-grid {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.mode-btn .mode-btn-sm {
+  font-size: 16px;
+}
+
+/* ---------------- Live uitgooi ---------------- */
+
+.checkout-box.next {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.checkout-box.later {
+  background: var(--surface-container);
+  color: var(--on-variant);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.checkout-box.later .checkout-step {
+  font-weight: 600;
+}
+
+/* Preview onder elke knop: wat blijft er over */
+.num-btn small.pv,
+.seg-btn small.pv {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--on-variant);
+}
+
+small.pv.out { color: var(--success); }
+small.pv.win { color: #FFFFFF; background: var(--success); border-radius: 6px; padding: 0 6px; }
+small.pv.bust { color: var(--error); }
+small.pv.dead { opacity: 0.5; }
+
+/* De voorgestelde volgende pijl */
+.num-btn.hint,
+.seg-btn.hint,
+.mult-btn.hint {
+  box-shadow: inset 0 0 0 2px var(--brand-orange);
+  background: var(--orange-tag-bg);
+}
+
+.num-btn.hint-soft {
+  box-shadow: inset 0 0 0 2px var(--orange-tag-bg);
+}
+
+/* ---------------- Invoer: Eén tik ---------------- */
+
+.rows-input {
+  flex: 1;
+  display: grid;
+  gap: 6px 14px;
+  min-height: 0;
+}
+
+.rows-input.x01 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(10, 1fr);
+  grid-auto-flow: column;
+}
+
+.rows-input.cricket {
+  grid-template-columns: 1fr;
+  grid-auto-rows: 1fr;
+}
+
+.seg-row {
+  display: grid;
+  grid-template-columns: 34px repeat(3, 1fr);
+  gap: 5px;
+  align-items: stretch;
+  min-height: 38px;
+}
+
+.rows-input.cricket .seg-row {
+  grid-template-columns: 52px repeat(3, 1fr);
+  min-height: 58px;
+}
+
+.seg-num {
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.rows-input.cricket .seg-num {
+  font-size: 22px;
+}
+
+.seg-btn {
+  border-radius: 10px;
+  background: var(--surface-container);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+  font-size: 15px;
+  font-weight: 600;
+  transition: background 0.1s var(--ease), transform 0.1s var(--ease);
+}
+
+.seg-btn.m2 { background: var(--secondary-container); }
+.seg-btn.m3 { background: var(--orange-tag-bg); }
+
+.seg-btn:active:not(:disabled) {
+  transform: scale(0.94);
+  background: var(--primary-container);
+}
+
+.seg-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.rows-input.cricket .seg-btn {
+  font-size: 18px;
+}
+
+.special-row.two {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* ---------------- Invoer: Dartbord ---------------- */
+
+.board-input {
+  flex: 1;
+  position: relative;
+  min-height: 300px;
+}
+
+.board-input svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bd-miss { fill: transparent; cursor: pointer; }
+
+.bd-seg {
+  cursor: pointer;
+  stroke: var(--surface-row);
+  stroke-width: 0.8;
+  transition: filter 0.1s var(--ease);
+}
+
+.bd-seg.single.a { fill: var(--surface-highest); }
+.bd-seg.single.b { fill: var(--surface-container); }
+.bd-seg.ring.a { fill: var(--brand-blue); }
+.bd-seg.ring.b { fill: var(--brand-orange); }
+.bd-seg.outer-bull { fill: var(--brand-blue); }
+.bd-seg.bull { fill: var(--brand-orange); }
+
+.bd-seg.dim { opacity: 0.28; }
+
+.bd-seg:hover { filter: brightness(1.12); }
+.bd-seg:active { filter: brightness(0.75); }
+
+.bd-seg.hint {
+  stroke: var(--on-bg);
+  stroke-width: 2.4;
+  paint-order: stroke;
+}
+
+.bd-num {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--on-variant);
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.bd-num.dim { opacity: 0.35; }
+
+.board-input.locked { opacity: 0.4; pointer-events: none; }
+
+/* ---------------- Invoer: Beurttotaal ---------------- */
+
+.total-display {
+  background: var(--surface-container);
+  border-radius: 16px;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 84px;
+}
+
+.total-value {
+  font-size: 54px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--primary);
+  letter-spacing: -1px;
+}
+
+.total-value.empty { opacity: 0.3; }
+
+.total-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  font-size: 15px;
+  text-align: right;
+}
+
+.total-status .muted { color: var(--on-variant); }
+.total-status .bad { color: var(--error); font-weight: 700; }
+.total-status .good { color: var(--success); font-weight: 700; }
+.total-status .route { display: flex; gap: 6px; }
+.total-status .checkout-step { background: var(--surface-row); }
+
+.quick-totals {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 6px;
+}
+
+.chip-btn {
+  min-height: 40px;
+  border-radius: 10px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.chip-btn:active:not(:disabled) { transform: scale(0.94); }
+.chip-btn:disabled { opacity: 0.35; cursor: default; }
+
+.total-pad {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 8px;
+}
+
+.total-pad .num-btn {
+  font-size: 28px;
+}
+
+.finish-pick {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 10px;
+}
+
+.finish-pick .num-btn { font-size: 24px; }
+
+@media (max-width: 600px) {
+  .quick-totals { grid-template-columns: repeat(5, 1fr); }
+  .rows-input.x01 { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; }
+}
+
+/* Staand (scorebord boven, invoer onder): het dartbord krijgt de volle breedte */
+@media (max-width: 859px) {
+  .board-input { min-height: min(86vw, 52vh); }
+}

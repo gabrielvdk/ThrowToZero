@@ -10,14 +10,10 @@ const DEFAULT_STORE = {
     mode: '501',
     doubleOut: true,
     soundEnabled: false,
+    inputMode: 'pad', // 'pad' | 'rows' | 'board' | 'total'
+    lastRoster: [], // ids van de spelers van het laatste potje
   },
-  players: [
-    {
-      id: 'player-1',
-      name: 'Speler 1',
-      stats: createEmptyStats(),
-    },
-  ],
+  players: [],
   history: [],
 };
 
@@ -34,6 +30,11 @@ export function createEmptyStats() {
   };
 }
 
+// Oude versies maakten automatisch een "Speler 1" aan; die ruimen we op zolang hij nooit gespeeld heeft.
+function isUntouchedDefaultPlayer(p) {
+  return p.id === 'player-1' && p.name === 'Speler 1' && !(p.stats?.gamesPlayed > 0);
+}
+
 function getDefaultBackend() {
   return typeof globalThis !== 'undefined' && globalThis.localStorage
     ? globalThis.localStorage
@@ -47,13 +48,15 @@ export function loadStore(backend = getDefaultBackend()) {
     const parsed = JSON.parse(raw);
     return {
       preferences: { ...DEFAULT_STORE.preferences, ...(parsed.preferences || {}) },
-      players: Array.isArray(parsed.players) && parsed.players.length
-        ? parsed.players.map((p) => ({
-            id: p.id || `p-${p.name}`,
-            name: String(p.name || 'Speler'),
-            stats: { ...createEmptyStats(), ...(p.stats || {}) },
-          }))
-        : structuredClone(DEFAULT_STORE.players),
+      players: Array.isArray(parsed.players)
+        ? parsed.players
+            .filter((p) => !isUntouchedDefaultPlayer(p))
+            .map((p) => ({
+              id: p.id || `p-${p.name}`,
+              name: String(p.name || 'Speler'),
+              stats: { ...createEmptyStats(), ...(p.stats || {}) },
+            }))
+        : [],
       history: Array.isArray(parsed.history) ? parsed.history : [],
     };
   } catch {
@@ -87,6 +90,26 @@ export function upsertSavedPlayer(store, name) {
   return {
     store: { ...store, players: [...store.players, created] },
     player: created,
+  };
+}
+
+/**
+ * Geeft een opgeslagen speler een nieuwe naam; statistieken gaan mee.
+ * Geeft een foutcode terug als de naam leeg is of al door een andere speler gebruikt wordt.
+ */
+export function renameSavedPlayer(store, id, newName) {
+  const clean = String(newName || '').trim();
+  if (!clean) return { store, error: 'empty' };
+  const clash = store.players.find(
+    (p) => p.id !== id && p.name.toLowerCase() === clean.toLowerCase()
+  );
+  if (clash) return { store, error: 'exists' };
+  if (!store.players.some((p) => p.id === id)) {
+    return { store: { ...store, players: [...store.players, { id, name: clean, stats: createEmptyStats() }] }, error: null };
+  }
+  return {
+    store: { ...store, players: store.players.map((p) => (p.id === id ? { ...p, name: clean } : p)) },
+    error: null,
   };
 }
 

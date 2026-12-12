@@ -2,6 +2,7 @@ import { createDart } from './dart.js';
 import { applyX01Dart, commitX01Turn, createX01PlayerState } from './x01.js';
 import { applyCricketDart, createCricketPlayerState } from './cricket.js';
 import { pickBotDart } from './bot.js';
+import { getCheckoutSuggestion } from './checkout.js';
 
 const X01_START = { '101': 101, '301': 301, '501': 501 };
 
@@ -113,6 +114,67 @@ export function throwDart(state, sector, multiplier = 1) {
       points: next.currentTurn.turnPoints,
       won: true,
     });
+    next.finished = true;
+    next.winnerIndex = next.activePlayerIndex;
+  }
+  return next;
+}
+
+// Totalen die je met drie pijlen niet kunt gooien
+const IMPOSSIBLE_TURN_TOTALS = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
+
+export function isPossibleTurnTotal(total) {
+  return Number.isInteger(total) && total >= 0 && total <= 180 && !IMPOSSIBLE_TURN_TOTALS.has(total);
+}
+
+/**
+ * Kan de actieve speler met dit beurttotaal uitgooien (in maximaal 3 pijlen)?
+ */
+export function canFinishWithTotal(state, total) {
+  if (state.mode === 'cricket') return false;
+  const player = state.players[state.activePlayerIndex];
+  return total === player.x01.score && getCheckoutSuggestion(total, 3, state.doubleOut) !== null;
+}
+
+/**
+ * Registreert een hele x01-beurt in één keer als totaal (zoals op een scorebord).
+ * dartsUsed telt mee voor het gemiddelde; bij uitgooien kies je met de hoeveelste pijl.
+ * Een te hoog totaal, 1 over (Double Out) of een onmogelijke uitgooi is een bust.
+ */
+export function throwTurnTotal(state, total, dartsUsed = 3) {
+  if (state.finished || state.mode === 'cricket') return state;
+  if (state.currentTurn.darts.length > 0) return state;
+  if (!isPossibleTurnTotal(total)) return state;
+
+  const snapshot = cloneCore(state);
+  const next = cloneCore(state);
+  next.undoStack = [...state.undoStack, snapshot];
+
+  const player = next.players[next.activePlayerIndex];
+  const rest = player.x01.score - total;
+  const finishes = rest === 0 && getCheckoutSuggestion(total, dartsUsed, next.doubleOut) !== null;
+  const busted = rest < 0 || (rest === 0 && !finishes) || (next.doubleOut && rest === 1);
+  const count = finishes ? Math.min(3, Math.max(1, dartsUsed)) : 3;
+
+  const darts = Array.from({ length: count }, (_, i) => ({
+    sector: null,
+    multiplier: 1,
+    points: i === 0 ? total : 0,
+    isDouble: finishes && i === count - 1,
+    label: i === 0 ? String(total) : '',
+    isTotal: true,
+  }));
+
+  next.currentTurn = {
+    darts,
+    busted,
+    won: finishes,
+    turnPoints: busted ? 0 : total,
+    isTotal: true,
+  };
+
+  if (finishes) {
+    commitX01Turn(player.x01, next.currentTurn);
     next.finished = true;
     next.winnerIndex = next.activePlayerIndex;
   }

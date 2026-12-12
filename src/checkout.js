@@ -31,6 +31,27 @@ function doubleFinishPriority(dart) {
   return idx === -1 ? 0 : PREFERRED_DOUBLES.length - idx;
 }
 
+/*
+ * Double Out: een route scoort op de dubbel waarop je eindigt én op hoe goed de opzetpijlen zijn.
+ * Zo krijg je de routes van een gewone uitgooitabel: 90 = T18 D18, 35 = 3 D16, 141 = T20 T19 D12.
+ */
+const DOUBLE_QUALITY = { 20: 100, 16: 96, 18: 92, 12: 90, 10: 88, 8: 86, 14: 82, 6: 78, 4: 74, 2: 70, 25: 52 };
+
+function doubleQuality(dart) {
+  return DOUBLE_QUALITY[dart.sector] ?? 60; // oneven dubbels
+}
+
+function setupQuality(dart) {
+  if (dart.sector === 25) return dart.multiplier === 2 ? 10 : 30;
+  if (dart.multiplier === 2) return 20;
+  if (dart.multiplier === 1) return 70;
+  return dart.sector >= 15 ? 100 - (20 - dart.sector) * 4 : 60;
+}
+
+function doubleOutRank(setups, finisher) {
+  return doubleQuality(finisher) * 2 + setups.reduce((sum, d) => sum + setupQuality(d), 0);
+}
+
 function setupPriority(dart) {
   const multScore = dart.multiplier === 3 ? 300 : dart.multiplier === 1 ? 200 : 100;
   const idx = PREFERRED_SETUPS.indexOf(dart.sector);
@@ -58,7 +79,7 @@ function buildRoutes(doubleOut) {
     for (const d2 of finishers) {
       const score = d1.points + d2.points;
       if (best1.has(score)) continue;
-      const rank = (doubleOut ? doubleFinishPriority(d2) * 1000 : setupPriority(d2) * 1000) + setupPriority(d1);
+      const rank = doubleOut ? doubleOutRank([d1], d2) : setupPriority(d2) * 1000 + setupPriority(d1);
       const cur = best2.get(score);
       if (!cur || rank > cur.rank) {
         best2.set(score, { darts: [d1.label, d2.label], rank });
@@ -72,10 +93,9 @@ function buildRoutes(doubleOut) {
       for (const d3 of finishers) {
         const score = d1.points + d2.points + d3.points;
         if (best1.has(score) || best2.has(score)) continue;
-        const rank =
-          (doubleOut ? doubleFinishPriority(d3) * 1_000_000 : setupPriority(d3) * 1_000_000) +
-          setupPriority(d1) * 1000 +
-          setupPriority(d2);
+        const rank = doubleOut
+          ? doubleOutRank([d1, d2], d3) * 1000 + setupQuality(d1) // bij gelijke stand: de beste pijl eerst
+          : setupPriority(d3) * 1_000_000 + setupPriority(d1) * 1000 + setupPriority(d2);
         const cur = best3.get(score);
         if (!cur || rank > cur.rank) {
           best3.set(score, { darts: [d1.label, d2.label, d3.label], rank });

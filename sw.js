@@ -1,4 +1,4 @@
-const CACHE_NAME = 'throw-to-zero-v3';
+const CACHE_NAME = 'throw-to-zero-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './src/fonts/roboto-flex-latin.woff2',
   './src/fonts/roboto-flex-latin-ext.woff2',
   './src/app.js',
+  './src/input-modes.js',
   './src/dart.js',
   './src/icons.js',
   './src/x01.js',
