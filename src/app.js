@@ -399,20 +399,6 @@ function renderLobby() {
               </div>
             `}
           </div>
-
-          <div class="section-label">Invoer</div>
-          <div class="group">
-            <div class="group-row">
-              <div class="mode-grid input-grid">
-                ${availableInputModes(ui.mode).map((m) => `
-                  <button class="mode-btn ${currentInputMode() === m ? 'active' : ''}" data-input-mode="${m}">
-                    <span class="mode-btn-sm">${INPUT_MODES[m].label}</span>
-                    <small>${INPUT_MODES[m].sub}</small>
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-          </div>
         </section>
 
         <section>
@@ -685,6 +671,13 @@ function renderInputPane(match) {
 
   return `
     <section class="input-pane mode-${mode}">
+      <div class="input-tabs" role="tablist" aria-label="Invoer">
+        ${availableInputModes(match.mode).map((m) => `
+          <button class="input-tab ${m === mode ? 'active' : ''}" role="tab" aria-selected="${m === mode}" data-input-mode="${m}" title="${INPUT_MODES[m].sub}">
+            ${INPUT_MODES[m].short}
+          </button>
+        `).join('')}
+      </div>
       ${showSlots ? `
         <div class="dart-slots">
           ${[0, 1, 2].map((slotIdx) => {
@@ -726,10 +719,6 @@ function renderMatch() {
           </button>
           <span class="tag blue">${modeLabel}</span>
           <span class="tag neutral tabular">Ronde ${match.round}</span>
-          <button class="pill-btn" data-action="cycle-input" title="Wissel van invoer">
-            ${ICONS.input}
-            <span>${INPUT_MODES[currentInputMode()].label}</span>
-          </button>
         </div>
 
         <div class="match-bar-right">
@@ -1059,13 +1048,6 @@ appEl.addEventListener('click', (e) => {
       ui.finishPrompt = null;
       render();
       break;
-    case 'cycle-input': {
-      const list = availableInputModes(ui.match ? ui.match.mode : ui.mode);
-      const nextMode = list[(list.indexOf(currentInputMode()) + 1) % list.length];
-      setInputMode(nextMode);
-      showSnack(`Invoer: ${INPUT_MODES[nextMode].label}`);
-      break;
-    }
     case 'undo':
       handleUndo();
       break;

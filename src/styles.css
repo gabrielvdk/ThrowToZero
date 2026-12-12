@@ -1507,3 +1507,34 @@ small.pv.dead { opacity: 0.5; }
 @media (max-width: 859px) {
   .board-input { min-height: min(86vw, 52vh); }
 }
+
+/* Invoer wisselen tijdens het spel: tabbalk bovenin het invoerpaneel */
+.input-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-container);
+}
+
+.input-tab {
+  min-height: 36px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--on-variant);
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.input-tab:hover:not(.active) {
+  background: var(--surface-high);
+  color: var(--on-bg);
+}
+
+.input-tab.active {
+  background: var(--surface-row);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
