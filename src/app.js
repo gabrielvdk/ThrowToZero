@@ -57,6 +57,7 @@ const ui = {
   editingIdx: null, // index in roster waarvan de naam bewerkt wordt
   inputMode: store.preferences.inputMode || 'pad',
   totalDraft: '',
+  inputMenuOpen: false,
   finishPrompt: null, // { total } bij Beurttotaal: met de hoeveelste pijl uitgegooid?
   multiplier: 1,
   match: null,
@@ -133,6 +134,7 @@ function currentInputMode() {
 }
 
 function setInputMode(mode) {
+  ui.inputMenuOpen = false;
   ui.inputMode = mode;
   ui.totalDraft = '';
   ui.finishPrompt = null;
@@ -521,7 +523,7 @@ function renderX01Board(match) {
 
   return `
     <div class="board-pane">
-      <div class="x01-cards ${soloClass}">
+      <div class="x01-cards ${soloClass}" data-count="${match.players.length}">
         ${match.players.map((p, idx) => {
           const isActive = idx === activeIdx && !match.finished;
           const displayScore = isActive ? getActiveX01EffectiveScore(match) : p.x01.score;
@@ -671,13 +673,6 @@ function renderInputPane(match) {
 
   return `
     <section class="input-pane mode-${mode}">
-      <div class="input-tabs" role="tablist" aria-label="Invoer">
-        ${availableInputModes(match.mode).map((m) => `
-          <button class="input-tab ${m === mode ? 'active' : ''}" role="tab" aria-selected="${m === mode}" data-input-mode="${m}" title="${INPUT_MODES[m].sub}">
-            ${INPUT_MODES[m].short}
-          </button>
-        `).join('')}
-      </div>
       ${showSlots ? `
         <div class="dart-slots">
           ${[0, 1, 2].map((slotIdx) => {
@@ -703,6 +698,34 @@ function renderInputPane(match) {
   `;
 }
 
+function renderInputMenu(match) {
+  const current = currentInputMode();
+  return `
+    <div class="dd ${ui.inputMenuOpen ? 'open' : ''}">
+      <button class="dd-trigger" data-action="toggle-input-menu" aria-haspopup="listbox" aria-expanded="${ui.inputMenuOpen}" title="Invoer wisselen">
+        ${ICONS.input}
+        <span class="dd-label">${INPUT_MODES[current].label}</span>
+        <span class="dd-caret" aria-hidden="true">${ICONS.caret}</span>
+      </button>
+      ${ui.inputMenuOpen ? `
+        <div class="dd-menu" role="listbox" aria-label="Invoer">
+          <div class="dd-head">Invoer</div>
+          ${availableInputModes(match.mode).map((m) => `
+            <button class="dd-item ${m === current ? 'active' : ''}" role="option" aria-selected="${m === current}" data-input-mode="${m}">
+              <span class="dd-ic">${ICONS['mode_' + m]}</span>
+              <span class="dd-text">
+                <span class="dd-title">${INPUT_MODES[m].label}</span>
+                <span class="dd-sub">${INPUT_MODES[m].sub}</span>
+              </span>
+              <span class="dd-check">${m === current ? ICONS.check : ''}</span>
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
 function renderMatch() {
   const match = ui.match;
   const modeLabel = match.mode === 'cricket'
@@ -717,8 +740,8 @@ function renderMatch() {
             ${ICONS.back}
             <span>Terug</span>
           </button>
-          <span class="tag blue">${modeLabel}</span>
-          <span class="tag neutral tabular">Ronde ${match.round}</span>
+          <span class="tag blue mode-tag">${modeLabel}</span>
+          <span class="tag neutral tabular round-tag">Ronde ${match.round}</span>
         </div>
 
         <div class="match-bar-right">
@@ -737,6 +760,7 @@ function renderMatch() {
             ${ICONS.undo}
             <span>Ongedaan maken</span>
           </button>
+          ${renderInputMenu(match)}
           <button class="icon-btn on-surface" data-action="cycle-theme" aria-label="Wissel thema">
             ${getThemeToggleIcon()}
           </button>
@@ -929,6 +953,11 @@ function render() {
 /* ---------------- Events ---------------- */
 
 appEl.addEventListener('click', (e) => {
+  if (ui.inputMenuOpen && !e.target.closest('.dd')) {
+    ui.inputMenuOpen = false;
+    render();
+    return; // eerste tik buiten het menu sluit alleen het menu
+  }
   const target = e.target.closest('button, [data-action], [data-hit]');
   if (!target || target.disabled) return;
 
@@ -1041,6 +1070,11 @@ appEl.addEventListener('click', (e) => {
     case 'next-turn':
       handleNextTurn();
       break;
+    case 'toggle-input-menu':
+      ui.inputMenuOpen = !ui.inputMenuOpen;
+      render();
+      if (ui.inputMenuOpen) document.querySelector('.dd-item.active')?.focus();
+      break;
     case 'confirm-total':
       handleTotalConfirm();
       break;
@@ -1151,6 +1185,15 @@ appEl.addEventListener('focusout', (e) => {
 
 // Toetsenbord-sneltoetsen voor laptopgebruik
 document.addEventListener('keydown', (e) => {
+  if (ui.inputMenuOpen) {
+    const items = [...document.querySelectorAll('.dd-item')];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { ui.inputMenuOpen = false; render(); document.querySelector('.dd-trigger')?.focus(); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); return; }
+    if (e.key === 'Enter' || e.key === ' ') return; // de knop zelf handelt dit af
+    return;
+  }
   if (e.key === 'Escape' && ui.editingIdx !== null) {
     ui.editingIdx = null;
     render();
