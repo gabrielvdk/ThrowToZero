@@ -90,7 +90,7 @@ export function previewDart(match, sector, mult) {
     return { text: `${res.effectiveScore}`, cls: canFinish ? 'out' : '' };
   }
 
-  if (!CRICKET_SECTORS.includes(sector)) return { text: '—', cls: '' };
+  if (!(sector in player.cricket.marks)) return { text: '—', cls: '' };
   const prev = player.cricket.marks[sector];
   const needed = Math.max(0, 3 - prev);
   const overflow = mult - Math.min(mult, needed);

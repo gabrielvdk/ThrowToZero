@@ -1,4 +1,4 @@
-import { CRICKET_SECTORS } from './dart.js';
+import { getCricketSectors } from './dart.js';
 import { getCheckoutSuggestion } from './checkout.js';
 import {
   canFinishWithTotal,
@@ -21,6 +21,7 @@ import {
   upsertSavedPlayer,
 } from './storage.js';
 import { createWakeLockController } from './wake-lock.js';
+import { getAdaptiveTarget } from './bot.js';
 import { ICONS, renderCricketMarkSvg } from './icons.js';
 import {
   INPUT_MODES,
@@ -50,9 +51,12 @@ const ui = {
   modal: null, // null | 'stats' | 'settings' | 'confirm-exit'
   mode: store.preferences.mode || '501',
   doubleOut: store.preferences.doubleOut ?? true,
+  cricketBull: store.preferences.cricketBull ?? true,
   roster: initialRoster,
   botEnabled: Boolean(store.preferences.botEnabled),
   botAverage: store.preferences.botAverage || 50,
+  botMpr: store.preferences.botMpr || 2,
+  botAdaptive: Boolean(store.preferences.botAdaptive),
   newPlayerDraft: '',
   editingIdx: null, // index in roster waarvan de naam bewerkt wordt
   inputMode: store.preferences.inputMode || 'pad',
@@ -102,10 +106,13 @@ function persistPrefs() {
       ...store.preferences,
       mode: ui.mode,
       doubleOut: ui.doubleOut,
+      cricketBull: ui.cricketBull,
       inputMode: ui.inputMode,
       lastRoster: ui.roster.map((r) => r.id),
       botEnabled: ui.botEnabled,
       botAverage: ui.botAverage,
+      botMpr: ui.botMpr,
+      botAdaptive: ui.botAdaptive,
     },
   };
   saveStore(store);
@@ -143,14 +150,35 @@ function setInputMode(mode) {
   render();
 }
 
+function botLevelText() {
+  if (ui.botAdaptive) return 'Past zich tijdens het potje aan jouw niveau aan';
+  return ui.mode === 'cricket'
+    ? `Gooit gemiddeld MPR ${ui.botMpr.toFixed(1)}`
+    : `Gooit gemiddeld ${ui.botAverage} per beurt`;
+}
+
+function priorLevel(rosterEntry) {
+  const saved = store.players.find((s) => s.id === rosterEntry.id)
+    || store.players.find((s) => s.name.toLowerCase() === String(rosterEntry.name).toLowerCase());
+  const st = saved?.stats;
+  if (!st) return {};
+  return {
+    ...(st.x01Darts >= 15 ? { priorAvg: (st.x01Points / st.x01Darts) * 3 } : {}),
+    ...(st.cricketDarts >= 15 ? { priorMpr: (st.cricketMarks / st.cricketDarts) * 3 } : {}),
+  };
+}
+
 function getEffectiveRoster() {
-  const list = [...ui.roster];
+  const list = ui.roster.map((r) => ({ ...r, ...priorLevel(r) }));
   if (ui.botEnabled && list.length < 4) {
+    const cricket = ui.mode === 'cricket';
     list.push({
       id: 'dartbot',
-      name: `DartBot (${ui.botAverage})`,
+      name: ui.botAdaptive ? 'DartBot (adaptief)' : cricket ? `DartBot (MPR ${ui.botMpr.toFixed(1)})` : `DartBot (${ui.botAverage})`,
       isBot: true,
       botAverage: ui.botAverage,
+      ...(cricket && !ui.botAdaptive ? { botMpr: ui.botMpr } : {}),
+      ...(ui.botAdaptive ? { botAdaptive: true } : {}),
     });
   }
   return list;
@@ -167,6 +195,7 @@ function startNewMatch() {
   ui.match = createMatch({
     mode: ui.mode,
     doubleOut: ui.doubleOut,
+    cricketBull: ui.cricketBull,
     players: roster,
   });
   ui.matchSaved = false;
@@ -327,7 +356,7 @@ function renderLobby() {
     '101': 'Snel potje',
     '301': 'Kort duel',
     '501': 'Klassieker',
-    cricket: '20–15 + Bull',
+    cricket: ui.cricketBull ? '20–15 + Bull' : '20–15',
   };
 
   return `
@@ -384,21 +413,14 @@ function renderLobby() {
                 </div>
                 <span class="switch ${ui.doubleOut ? 'on' : ''}"></span>
               </button>
-              <div class="group-row">
-                <div class="row-main">
-                  <span class="row-title">Straight In · 1 potje</span>
-                  <span class="row-sub">Inclusief live checkout-suggesties vanaf 170</span>
-                </div>
-                <span class="tag blue">Standaard</span>
-              </div>
             ` : `
-              <div class="group-row">
+              <button class="group-row clickable" data-action="toggle-cricket-bull" role="switch" aria-checked="${ui.cricketBull}">
                 <div class="row-main">
-                  <span class="row-title">Standaard Cricket</span>
-                  <span class="row-sub">Sluit 20 t/m 15 + Bull (3×). Scoor punten zolang een tegenstander open is.</span>
+                  <span class="row-title">Bull meespelen</span>
+                  <span class="row-sub">${ui.cricketBull ? 'Sluit 20 t/m 15 + Bull (3×). Scoor punten zolang een tegenstander open is.' : 'Geen Bull: alleen 20 t/m 15 sluiten. Sneller potje.'}</span>
                 </div>
-                <span class="tag blue">Standaard</span>
-              </div>
+                <span class="switch ${ui.cricketBull ? 'on' : ''}"></span>
+              </button>
             `}
           </div>
         </section>
@@ -428,16 +450,28 @@ function renderLobby() {
             `).join('')}
 
             ${ui.botEnabled && ui.roster.length < 4 ? `
-              <div class="group-row">
+              <div class="group-row bot-row">
                 <div style="display:flex;align-items:center;gap:12px;">
                   <span class="roster-badge bot">B</span>
                   <div class="row-main">
                     <span class="row-title">DartBot</span>
-                    <span id="bot-avg-label" class="row-sub">Richtgemiddelde ${ui.botAverage} per beurt</span>
+                    <span id="bot-avg-label" class="row-sub">${botLevelText()}</span>
                   </div>
                 </div>
-                <div class="range-wrap">
-                  <input type="range" min="30" max="85" step="5" value="${ui.botAverage}" data-action="bot-avg" aria-label="DartBot gemiddelde" />
+                <div class="bot-controls">
+                  <div class="seg-toggle" role="radiogroup" aria-label="Niveau DartBot">
+                    <button role="radio" aria-checked="${!ui.botAdaptive}" class="${!ui.botAdaptive ? 'active' : ''}" data-action="bot-fixed">Vast</button>
+                    <button role="radio" aria-checked="${ui.botAdaptive}" class="${ui.botAdaptive ? 'active' : ''}" data-action="bot-adaptive">Adaptief</button>
+                  </div>
+                  ${ui.botAdaptive ? '' : ui.mode === 'cricket' ? `
+                    <div class="range-wrap">
+                      <input type="range" min="0.8" max="4.5" step="0.1" value="${ui.botMpr}" data-action="bot-mpr" aria-label="DartBot MPR" />
+                    </div>
+                  ` : `
+                    <div class="range-wrap">
+                      <input type="range" min="25" max="90" step="5" value="${ui.botAverage}" data-action="bot-avg" aria-label="DartBot gemiddelde" />
+                    </div>
+                  `}
                 </div>
               </div>
             ` : ''}
@@ -536,7 +570,7 @@ function renderX01Board(match) {
               <div class="player-card-head">
                 <div class="player-name">
                   <span>${escapeHtml(p.name)}</span>
-                  ${p.isBot ? '<span class="tag neutral">Bot</span>' : ''}
+                  ${p.isBot ? `<span class="tag neutral">${p.botAdaptive ? `Bot · ~${Math.round(getAdaptiveTarget(match))}` : 'Bot'}</span>` : ''}
                 </div>
                 ${isActive ? '<span class="tag orange-solid">Aan de beurt</span>' : ''}
               </div>
@@ -591,13 +625,14 @@ function renderCricketBoard(match) {
               ${match.players.map((p, idx) => `
                 <th class="${idx === activeIdx && !match.finished ? 'active-col' : ''}">
                   <div>${escapeHtml(p.name)}</div>
+                  ${p.botAdaptive ? `<div class="bot-level">nu ~MPR ${getAdaptiveTarget(match).toFixed(1)}</div>` : ''}
                   ${idx === activeIdx && !match.finished ? '<span class="tag orange-solid" style="margin-top:4px;">Aan de beurt</span>' : ''}
                 </th>
               `).join('')}
             </tr>
           </thead>
           <tbody>
-            ${CRICKET_SECTORS.map((sec) => `
+            ${getCricketSectors(match).map((sec) => `
               <tr>
                 <td class="cricket-sector-cell tabular">${sec === 25 ? 'Bull' : sec}</td>
                 ${match.players.map((p, idx) => {
@@ -729,7 +764,7 @@ function renderInputMenu(match) {
 function renderMatch() {
   const match = ui.match;
   const modeLabel = match.mode === 'cricket'
-    ? 'Cricket'
+    ? (match.cricketBull === false ? 'Cricket · Geen Bull' : 'Cricket')
     : `${match.mode} · ${match.doubleOut ? 'Double Out' : 'Straight Out'}`;
 
   return `
@@ -1052,8 +1087,19 @@ appEl.addEventListener('click', (e) => {
   }
 
   switch (action) {
+    case 'toggle-cricket-bull':
+      ui.cricketBull = !ui.cricketBull;
+      persistPrefs();
+      render();
+      break;
     case 'toggle-double-out':
       ui.doubleOut = !ui.doubleOut;
+      persistPrefs();
+      render();
+      break;
+    case 'bot-fixed':
+    case 'bot-adaptive':
+      ui.botAdaptive = action === 'bot-adaptive';
       persistPrefs();
       render();
       break;
@@ -1138,10 +1184,11 @@ appEl.addEventListener('click', (e) => {
 appEl.addEventListener('input', (e) => {
   if (e.target.id === 'new-player-input') {
     ui.newPlayerDraft = e.target.value;
-  } else if (e.target.dataset.action === 'bot-avg') {
-    ui.botAverage = Number(e.target.value);
+  } else if (e.target.dataset.action === 'bot-avg' || e.target.dataset.action === 'bot-mpr') {
+    if (e.target.dataset.action === 'bot-avg') ui.botAverage = Number(e.target.value);
+    else ui.botMpr = Number(e.target.value);
     const label = document.getElementById('bot-avg-label');
-    if (label) label.textContent = `Richtgemiddelde ${ui.botAverage} per beurt`;
+    if (label) label.textContent = botLevelText();
   }
 });
 

@@ -325,3 +325,34 @@ test('beurttotaal: score, bust, onmogelijk totaal en uitgooien met gekozen pijl'
   assert.equal(s2.finished, false);
   assert.equal(s2.currentTurn.busted, true);
 });
+
+test('Cricket zonder Bull: 20 t/m 15 sluiten wint, Bull telt niet', async () => {
+  let s = createMatch({ mode: 'cricket', cricketBull: false, players: [{ name: 'A' }, { name: 'B' }] });
+  assert.equal(s.cricketBull, false);
+  assert.equal(25 in s.players[0].cricket.marks, false);
+  const miss = (st) => nextTurn(throwDart(throwDart(throwDart(st, 0), 0), 0));
+  s = throwDart(s, 25, 2);
+  assert.equal(s.players[0].cricket.totalMarks, 0);
+  s = miss(nextTurn(throwDart(throwDart(s, 20, 3), 19, 3))); // A: Bull, T20, T19 — B mist
+  s = miss(nextTurn(throwDart(throwDart(throwDart(s, 18, 3), 17, 3), 16, 3)));
+  s = throwDart(s, 15, 3);
+  assert.equal(s.finished, true);
+  assert.equal(s.winnerIndex, 0);
+});
+
+test('DartBot: MPR-instelling en adaptief niveau volgen de kalibratie', async () => {
+  const { getBotSkill, getAdaptiveTarget } = await import('../src/bot.js');
+  const weak = getBotSkill({ botMpr: 1.0 });
+  const strong = getBotSkill({ botMpr: 4.0 });
+  assert.ok(strong > weak, 'hogere MPR = sterkere bot');
+
+  // Adaptief kijkt naar het niveau van de mens, niet naar de stand
+  let s = createMatch({ mode: '501', players: [{ name: 'Mens', priorAvg: 60 }, { name: 'Bot', isBot: true, botAdaptive: true }] });
+  assert.equal(Math.round(getAdaptiveTarget(s)), 60);
+  for (let i = 0; i < 4; i++) { // mens gooit 4 beurten van 26
+    s = throwDart(s, 20, 1); s = throwDart(s, 5, 1); s = throwDart(s, 1, 1);
+    s = nextTurn(s); s = nextTurn(playBotTurn(s, () => 0.5));
+  }
+  const t = getAdaptiveTarget(s);
+  assert.ok(t < 50 && t > 35, `niveau zakt richting 26 (nu ${t.toFixed(1)})`);
+});

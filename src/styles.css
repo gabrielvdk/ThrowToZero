@@ -1732,3 +1732,56 @@ small.pv.dead { opacity: 0.5; }
   /* Invoerpaneel krijgt de ruimte */
   .input-pane { padding: 8px; gap: 6px; border-radius: 16px; }
 }
+
+/* ---------------- DartBot: vast of adaptief ---------------- */
+.bot-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.seg-toggle {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 99px;
+  background: var(--surface-container);
+}
+
+.seg-toggle button {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-variant);
+}
+
+.seg-toggle button.active {
+  background: var(--surface-row);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.bot-level {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.75;
+  margin-top: 2px;
+}
+
+/* Labels in rijen nooit laten afbreken of over de rand */
+.group-row .tag { flex-shrink: 0; white-space: nowrap; }
+
+/* Cricket: spelerkolommen altijd even breed, ook met een lange naam */
+.cricket-table { table-layout: fixed; }
+.cricket-table th:first-child { width: 76px; }
+.cricket-table th { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) { .cricket-table th:first-child { width: 44px; } }
+
+@media (max-width: 600px) {
+  .bot-row { flex-wrap: wrap; row-gap: 10px; }
+  .bot-row .bot-controls { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+  .bot-row .bot-controls .range-wrap { flex: 1; }
+}

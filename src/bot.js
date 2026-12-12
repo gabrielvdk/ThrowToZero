@@ -1,6 +1,6 @@
-import { CRICKET_SECTORS, createDart } from './dart.js';
+import { getCricketSectors, createDart } from './dart.js';
 import { getCheckoutSuggestion } from './checkout.js';
-import { getActiveX01EffectiveScore } from './engine.js';
+import { getActiveX01EffectiveScore, getThreeDartAverage } from './engine.js';
 
 // Standaard dartbord-volgorde met de klok mee vanaf 20
 const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
@@ -39,17 +39,102 @@ function chooseAimTarget(state) {
 
   // Cricket: eerst hoogste nog niet gesloten getal, anders scoren op open getal van tegenstander
   const myMarks = player.cricket.marks;
-  const openMine = CRICKET_SECTORS.filter((s) => myMarks[s] < 3);
+  const sectors = getCricketSectors(state);
+  const openMine = sectors.filter((s) => myMarks[s] < 3);
   if (openMine.length > 0) {
     const sector = openMine[0];
     return { sector, multiplier: sector === 25 ? 2 : 3 };
   }
 
-  const scorable = CRICKET_SECTORS.filter((s) =>
+  const scorable = sectors.filter((s) =>
     state.players.some((p, idx) => idx !== state.activePlayerIndex && p.cricket.marks[s] < 3)
   );
   const sector = scorable[0] ?? 20;
   return { sector, multiplier: sector === 25 ? 2 : 3 };
+}
+
+// Kalibratie: gemeten met 300 gesimuleerde potjes per stap (bot tegen bot).
+// skill -> werkelijk gegooid 3-pijlsgemiddelde (501) en MPR (Cricket).
+export const BOT_CALIBRATION = [
+  { skill: -0.4, avg: 11.4, mpr: 1.16 },
+  { skill: -0.3, avg: 16.2, mpr: 1.24 },
+  { skill: -0.2, avg: 26.4, mpr: 1.36 },
+  { skill: -0.1, avg: 34.2, mpr: 1.74 },
+  { skill: 0, avg: 42.5, mpr: 2.04 },
+  { skill: 0.1, avg: 50.2, mpr: 2.39 },
+  { skill: 0.2, avg: 56.5, mpr: 2.75 },
+  { skill: 0.3, avg: 64.9, mpr: 3.1 },
+  { skill: 0.4, avg: 72.6, mpr: 3.44 },
+  { skill: 0.5, avg: 79.1, mpr: 3.81 },
+  { skill: 0.6, avg: 85.8, mpr: 4.13 },
+  { skill: 0.7, avg: 91.6, mpr: 4.47 },
+  { skill: 0.8, avg: 98.2, mpr: 4.79 },
+  { skill: 0.9, avg: 102.2, mpr: 5.15 },
+  { skill: 1, avg: 109.6, mpr: 5.31 },
+];
+
+function interpolate(table, key, value) {
+  const rows = [...table].sort((a, b) => a[key] - b[key]);
+  if (value <= rows[0][key]) return rows[0].skill;
+  if (value >= rows[rows.length - 1][key]) return rows[rows.length - 1].skill;
+  for (let i = 1; i < rows.length; i++) {
+    if (value <= rows[i][key]) {
+      const lo = rows[i - 1];
+      const hi = rows[i];
+      const t = (value - lo[key]) / (hi[key] - lo[key] || 1);
+      return lo.skill + t * (hi.skill - lo.skill);
+    }
+  }
+  return rows[rows.length - 1].skill;
+}
+
+// Adaptief: de bot mikt op het niveau van de menselijke spelers, nooit op de stand.
+// Hij kijkt dus naar hoe goed je gooit (je gemiddelde/MPR), niet naar wie er voor staat.
+// Zo voelt het spannend, maar je wint of verliest eerlijk.
+const PRIOR_TURNS = 1.5; // zo zwaar telt je eerdere niveau mee aan het begin van een potje (in beurten)
+const DEFAULT_PRIOR = { avg: 40, mpr: 1.5 };
+
+/** Het niveau waarop een adaptieve bot nu speelt (3-pijlsgemiddelde of MPR). */
+export function getAdaptiveTarget(state) {
+  const cricket = state.mode === 'cricket';
+  const humans = state.players.filter((p) => !p.isBot);
+  if (!humans.length) return cricket ? DEFAULT_PRIOR.mpr : DEFAULT_PRIOR.avg;
+  const levels = humans.map((p) => {
+    const darts = cricket ? p.cricket.dartsThrown : p.x01.dartsThrown;
+    const turns = darts / 3;
+    const live = getThreeDartAverage(p, state.mode);
+    const known = cricket ? p.priorMpr : p.priorAvg;
+    const prior = known || (cricket ? DEFAULT_PRIOR.mpr : DEFAULT_PRIOR.avg);
+    // Onbekende speler: eerdere aanname telt maar kort mee, zodat de bot snel bijtrekt
+    const weight = known ? PRIOR_TURNS : 0.5;
+    return (prior * weight + live * turns) / (weight + turns);
+  });
+  return levels.reduce((a, b) => a + b, 0) / levels.length;
+}
+
+/** Vaardigheid van de bot: adaptief, uit MPR (Cricket) of uit het richtgemiddelde (x01). */
+export function getBotSkill(player, state = null) {
+  if (player.botAdaptive && state) {
+    const cricket = state.mode === 'cricket';
+    const target = getAdaptiveTarget(state);
+    let skill = interpolate(BOT_CALIBRATION, cricket ? 'mpr' : 'avg', target);
+    // Bijsturen op het verschil in gooiniveau tussen bot en mens (niet op de stand):
+    // gooit de bot beter dan jij, dan wordt hij iets minder scherp, en andersom.
+    const botDarts = cricket ? player.cricket.dartsThrown : player.x01.dartsThrown;
+    if (botDarts >= 6) {
+      const own = getThreeDartAverage(player, state.mode);
+      const diff = (target - own) / (cricket ? 1 : 10); // 1 MPR of 10 punten verschil
+      skill += Math.max(-0.35, Math.min(0.35, diff * 0.12));
+    }
+    return skill;
+  }
+  if (Number.isFinite(player.botSkill)) return player.botSkill;
+  if (Number(player.botMpr) > 0) return interpolate(BOT_CALIBRATION, 'mpr', Number(player.botMpr));
+  return interpolate(BOT_CALIBRATION, 'avg', Number(player.botAverage) || 50);
+}
+
+function clamp01(x) {
+  return Math.min(1, Math.max(0, x));
 }
 
 /**
@@ -57,14 +142,13 @@ function chooseAimTarget(state) {
  */
 export function pickBotDart(state, rng = Math.random) {
   const player = state.players[state.activePlayerIndex];
-  const avg = Math.min(95, Math.max(25, Number(player.botAverage) || 50));
-  const skill = (avg - 25) / 70; // 0.0 (avg 25) .. 1.0 (avg 95)
+  const skill = getBotSkill(player, state);
   const target = chooseAimTarget(state);
   const roll = rng();
 
   if (target.sector === 25) {
-    const exactProb = 0.14 + skill * 0.42;
-    const singleProb = exactProb + (0.28 + skill * 0.2);
+    const exactProb = clamp01(0.14 + skill * 0.42);
+    const singleProb = exactProb + clamp01(0.28 + skill * 0.2);
     if (roll < exactProb) return createDart(25, target.multiplier);
     if (roll < singleProb) return createDart(25, 1);
     const stray = BOARD_ORDER[Math.floor(rng() * BOARD_ORDER.length)];
@@ -72,8 +156,8 @@ export function pickBotDart(state, rng = Math.random) {
   }
 
   if (target.multiplier === 3) {
-    const tripleProb = 0.08 + skill * 0.38;
-    const singleSameProb = tripleProb + (0.48 + skill * 0.15);
+    const tripleProb = clamp01(0.08 + skill * 0.38);
+    const singleSameProb = tripleProb + clamp01(0.48 + skill * 0.15);
     const neighborProb = singleSameProb + 0.25;
     if (roll < tripleProb) return createDart(target.sector, 3);
     if (roll < singleSameProb) return createDart(target.sector, 1);
@@ -86,7 +170,7 @@ export function pickBotDart(state, rng = Math.random) {
   }
 
   if (target.multiplier === 2) {
-    const doubleProb = 0.14 + skill * 0.44;
+    const doubleProb = clamp01(0.14 + skill * 0.44);
     const singleSameProb = doubleProb + 0.34;
     const neighborProb = singleSameProb + 0.18;
     if (roll < doubleProb) return createDart(target.sector, 2);
@@ -99,7 +183,7 @@ export function pickBotDart(state, rng = Math.random) {
   }
 
   // Single doel
-  const singleProb = 0.52 + skill * 0.34;
+  const singleProb = clamp01(0.52 + skill * 0.34);
   const neighborProb = singleProb + 0.30;
   if (roll < singleProb) return createDart(target.sector, 1);
   if (roll < neighborProb) {

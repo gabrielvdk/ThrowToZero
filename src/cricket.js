@@ -4,9 +4,9 @@ import { CRICKET_SECTORS } from './dart.js';
  * Zuivere spelregels voor standaard Cricket (20, 19, 18, 17, 16, 15 en Bull).
  */
 
-export function createCricketPlayerState() {
+export function createCricketPlayerState(sectors = CRICKET_SECTORS) {
   const marks = {};
-  for (const s of CRICKET_SECTORS) marks[s] = 0;
+  for (const s of sectors) marks[s] = 0;
   return {
     marks,
     score: 0,
@@ -17,7 +17,8 @@ export function createCricketPlayerState() {
 }
 
 export function allCricketClosed(marks) {
-  return CRICKET_SECTORS.every((s) => (marks[s] ?? 0) >= 3);
+  // De getallen van dit potje zijn de sleutels van marks (met of zonder Bull)
+  return Object.keys(marks).every((s) => (marks[s] ?? 0) >= 3);
 }
 
 /**
@@ -28,7 +29,7 @@ export function applyCricketDart(players, activeIndex, dart) {
   const cricketState = active.cricket;
   cricketState.dartsThrown += 1;
 
-  if (!CRICKET_SECTORS.includes(dart.sector)) {
+  if (!(dart.sector in cricketState.marks)) {
     return { marksAdded: 0, pointsAdded: 0, won: false };
   }
 

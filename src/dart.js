@@ -4,6 +4,11 @@
 
 export const CRICKET_SECTORS = [20, 19, 18, 17, 16, 15, 25];
 
+/** Cricket-getallen voor een potje; zonder Bull als die optie uit staat. */
+export function getCricketSectors(match) {
+  return match && match.cricketBull === false ? CRICKET_SECTORS.filter((s) => s !== 25) : CRICKET_SECTORS;
+}
+
 /**
  * Normaliseert en maakt een dart-object aan.
  * @param {number} sector 0 (Mis), 1..20, of 25 (Bull)

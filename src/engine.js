@@ -1,3 +1,4 @@
+import { CRICKET_SECTORS } from './dart.js';
 import { createDart } from './dart.js';
 import { applyX01Dart, commitX01Turn, createX01PlayerState } from './x01.js';
 import { applyCricketDart, createCricketPlayerState } from './cricket.js';
@@ -15,7 +16,7 @@ function emptyTurn() {
   return { darts: [], busted: false, won: false, turnPoints: 0 };
 }
 
-export function createMatch({ mode = '501', doubleOut = true, players = [] }) {
+export function createMatch({ mode = '501', doubleOut = true, cricketBull = true, players = [] }) {
   if (!['101', '301', '501', 'cricket'].includes(mode)) {
     throw new Error(`Onbekend speltype: ${mode}`);
   }
@@ -30,6 +31,7 @@ export function createMatch({ mode = '501', doubleOut = true, players = [] }) {
     startedAt: new Date().toISOString(),
     mode,
     doubleOut: mode === 'cricket' ? false : Boolean(doubleOut),
+    cricketBull: mode === 'cricket' ? cricketBull !== false : true,
     round: 1,
     activePlayerIndex: 0,
     finished: false,
@@ -40,8 +42,15 @@ export function createMatch({ mode = '501', doubleOut = true, players = [] }) {
       name: (p.name || `Speler ${idx + 1}`).trim(),
       isBot: Boolean(p.isBot),
       botAverage: Number(p.botAverage) || 50,
+      ...(Number.isFinite(p.botSkill) ? { botSkill: p.botSkill } : {}),
+      ...(Number(p.botMpr) > 0 ? { botMpr: Number(p.botMpr) } : {}),
+      ...(p.botAdaptive ? { botAdaptive: true } : {}),
+      ...(Number(p.priorAvg) > 0 ? { priorAvg: Number(p.priorAvg) } : {}),
+      ...(Number(p.priorMpr) > 0 ? { priorMpr: Number(p.priorMpr) } : {}),
       x01: mode === 'cricket' ? null : createX01PlayerState(startScore),
-      cricket: mode === 'cricket' ? createCricketPlayerState() : null,
+      cricket: mode === 'cricket'
+        ? createCricketPlayerState(cricketBull === false ? CRICKET_SECTORS.filter((s) => s !== 25) : CRICKET_SECTORS)
+        : null,
     })),
     undoStack: [],
   };
