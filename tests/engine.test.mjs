@@ -1,0 +1,250 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createDart } from '../src/dart.js';
+import { getCheckoutSuggestion } from '../src/checkout.js';
+import {
+  createMatch,
+  getActiveX01EffectiveScore,
+  getThreeDartAverage,
+  nextTurn,
+  playBotTurn,
+  throwDart,
+  undo,
+} from '../src/engine.js';
+import {
+  createEmptyStats,
+  loadStore,
+  recordCompletedMatch,
+  saveStore,
+  upsertSavedPlayer,
+} from '../src/storage.js';
+
+test('dart creatie en validatie', () => {
+  assert.equal(createDart(20, 3).points, 60);
+  assert.equal(createDart(20, 3).label, 'T20');
+  assert.equal(createDart(25, 1).label, 'Bull');
+  assert.equal(createDart(25, 2).points, 50);
+  assert.equal(createDart(25, 2).isDouble, true);
+  assert.equal(createDart(0, 3).points, 0);
+  assert.equal(createDart(0, 3).label, 'Mis');
+  assert.throws(() => createDart(25, 3));
+  assert.throws(() => createDart(21, 1));
+});
+
+test('checkout suggesties voor Double Out en Straight Out', () => {
+  assert.deepEqual(getCheckoutSuggestion(170, 3, true), ['T20', 'T20', 'DBull']);
+  assert.deepEqual(getCheckoutSuggestion(40, 1, true), ['D20']);
+  assert.deepEqual(getCheckoutSuggestion(50, 1, true), ['DBull']);
+  assert.equal(getCheckoutSuggestion(169, 3, true), null);
+  assert.equal(getCheckoutSuggestion(1, 3, true), null);
+  assert.equal(getCheckoutSuggestion(60, 1, true), null);
+  assert.deepEqual(getCheckoutSuggestion(60, 1, false), ['T20']);
+  assert.deepEqual(getCheckoutSuggestion(180, 3, false), ['T20', 'T20', 'T20']);
+});
+
+test('x01 telt per pijl af, stapt niet automatisch door, en vereist bevestiging met Volgende', () => {
+  let state = createMatch({
+    mode: '101',
+    doubleOut: true,
+    players: [{ name: 'Alice' }, { name: 'Bob' }],
+  });
+
+  // 0 pijlen: Volgende doet niets
+  assert.equal(nextTurn(state), state);
+
+  state = throwDart(state, 20, 3); // 60 -> 41 over
+  assert.equal(getActiveX01EffectiveScore(state), 41);
+  state = throwDart(state, 9, 1);  // 9 -> 32 over
+  state = throwDart(state, 16, 1); // 16 -> 16 over (geen dubbel)
+
+  // Nog steeds speler 0 aan de beurt tot Volgende!
+  assert.equal(state.activePlayerIndex, 0);
+  assert.equal(state.currentTurn.darts.length, 3);
+
+  // 4e pijl wordt genegeerd
+  const afterFourth = throwDart(state, 20, 1);
+  assert.equal(afterFourth.currentTurn.darts.length, 3);
+
+  state = nextTurn(state);
+  assert.equal(state.activePlayerIndex, 1);
+  assert.equal(state.players[0].x01.score, 16);
+  assert.equal(state.players[0].x01.highestTurn, 85);
+});
+
+test('x01 bust-regels en Double Out overwinning via DBull', () => {
+  let state = createMatch({
+    mode: '101',
+    doubleOut: true,
+    players: [{ name: 'Alice' }, { name: 'Bob' }],
+  });
+
+  // 101 - 51 (T17) = 50, dan Single 50? Kan niet, dus Single 25 -> 25, dan T20 -> BUST
+  state = throwDart(state, 17, 3);
+  state = throwDart(state, 20, 3); // 51 + 60 = 111 > 101 -> BUST
+  assert.equal(state.currentTurn.busted, true);
+  assert.equal(getActiveX01EffectiveScore(state), 101);
+
+  // Ongedaan maken herstelt voor de bust-pijl
+  state = undo(state);
+  assert.equal(state.currentTurn.busted, false);
+  assert.equal(getActiveX01EffectiveScore(state), 50);
+
+  // Double Bull = 50 -> Winst op Double Out!
+  state = throwDart(state, 25, 2);
+  assert.equal(state.finished, true);
+  assert.equal(state.winnerIndex, 0);
+  assert.equal(state.players[0].x01.highestCheckout, 101);
+
+  // Zelfs na winst kan je nog terugstappen met undo
+  const undoneWin = undo(state);
+  assert.equal(undoneWin.finished, false);
+  assert.equal(undoneWin.winnerIndex, null);
+});
+
+test('x01 Straight Out wint ook op single/triple en 1 over is geldig', () => {
+  let state = createMatch({
+    mode: '101',
+    doubleOut: false,
+    players: [{ name: 'Solo' }],
+  });
+
+  state = throwDart(state, 20, 3); // 41 over
+  state = throwDart(state, 20, 2); // 1 over (geldig in Straight Out)
+  assert.equal(state.currentTurn.busted, false);
+  assert.equal(getActiveX01EffectiveScore(state), 1);
+
+  state = throwDart(state, 1, 1); // 0 -> Winst!
+  assert.equal(state.finished, true);
+  assert.equal(state.winnerIndex, 0);
+});
+
+test('onbeperkt undo gaat over beurten heen terug', () => {
+  let state = createMatch({
+    mode: '301',
+    doubleOut: true,
+    players: [{ name: 'A' }, { name: 'B' }],
+  });
+
+  state = throwDart(state, 20, 3);
+  state = throwDart(state, 20, 1);
+  state = nextTurn(state);
+  state = throwDart(state, 19, 3);
+
+  assert.equal(state.activePlayerIndex, 1);
+  assert.equal(state.players[0].x01.score, 221);
+
+  // 4x undo brengt ons terug naar het allereerste begin
+  state = undo(state); // haalt T19 van B weg
+  state = undo(state); // terug naar speler A met 2 pijlen
+  assert.equal(state.activePlayerIndex, 0);
+  assert.equal(state.currentTurn.darts.length, 2);
+  state = undo(state); // haalt 20 weg
+  state = undo(state); // haalt T20 weg
+  assert.equal(state.currentTurn.darts.length, 0);
+  assert.equal(state.players[0].x01.score, 301);
+});
+
+test('Cricket markeringen, overflow-punten en winstvoorwaarde', () => {
+  let state = createMatch({
+    mode: 'cricket',
+    players: [{ name: 'A' }, { name: 'B' }],
+  });
+
+  // A gooit T20 (sluit 20) + T20 (60 punten want B is open!) + D20 (40 punten)
+  state = throwDart(state, 20, 3);
+  assert.equal(state.players[0].cricket.marks[20], 3);
+  assert.equal(state.players[0].cricket.score, 0);
+
+  state = throwDart(state, 20, 3);
+  assert.equal(state.players[0].cricket.score, 60);
+
+  state = throwDart(state, 20, 2);
+  assert.equal(state.players[0].cricket.score, 100);
+
+  state = nextTurn(state);
+  // B sluit 20 ook en probeert daarna nog 20 te scoren -> mag niet, want A is al dicht
+  state = throwDart(state, 20, 3);
+  state = throwDart(state, 20, 3);
+  assert.equal(state.players[1].cricket.score, 0);
+
+  // B sluit 19, 18, 17, 16, 15 en Bull -> staat echter achter in punten (0 vs 100), dus wint nog NIET
+  state = nextTurn(state);
+  state = nextTurn(throwDart(state, 0, 1)); // A mist
+  state = throwDart(state, 19, 3);
+  state = throwDart(state, 18, 3);
+  state = throwDart(state, 17, 3);
+  state = nextTurn(state);
+  state = nextTurn(throwDart(state, 0, 1));
+  state = throwDart(state, 16, 3);
+  state = throwDart(state, 15, 3);
+  state = throwDart(state, 25, 2);
+  state = nextTurn(state);
+  state = nextTurn(throwDart(state, 0, 1));
+  state = throwDart(state, 25, 1); // Bull nu dicht, alle 7 dicht maar score 0 < 100
+  assert.equal(state.finished, false);
+
+  // B scoort op 19 (A is open): 6 x 19 = 114 -> score 114 >= 100 -> WINT!
+  state = throwDart(state, 19, 3);
+  state = throwDart(state, 19, 3);
+  assert.equal(state.finished, true);
+  assert.equal(state.winnerIndex, 1);
+  assert.equal(state.players[1].cricket.score, 114);
+});
+
+test('DartBot gooit maximaal 3 pijlen zonder beurt automatisch te wisselen', () => {
+  let state = createMatch({
+    mode: '501',
+    doubleOut: true,
+    players: [
+      { name: 'Jij', isBot: false },
+      { name: 'Bot', isBot: true, botAverage: 60 },
+    ],
+  });
+  state = throwDart(state, 20, 1);
+  state = nextTurn(state);
+  assert.equal(state.activePlayerIndex, 1);
+
+  state = playBotTurn(state, () => 0.25);
+  assert.equal(state.activePlayerIndex, 1);
+  assert.equal(state.currentTurn.darts.length, 3);
+
+  state = nextTurn(state);
+  assert.equal(state.activePlayerIndex, 0);
+});
+
+test('storage slaat spelersstatistieken en historie op en negeert botprofielen', () => {
+  const mem = new Map();
+  const fakeStorage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, v),
+  };
+
+  let store = loadStore(fakeStorage);
+  const res = upsertSavedPlayer(store, 'Gabriel');
+  store = res.store;
+
+  let match = createMatch({
+    mode: '101',
+    doubleOut: true,
+    players: [
+      { id: res.player.id, name: 'Gabriel', isBot: false },
+      { name: 'DartBot', isBot: true, botAverage: 50 },
+    ],
+  });
+  match = throwDart(match, 20, 3); // 60 -> 41
+  match = throwDart(match, 9, 1);  // 9 -> 32
+  match = throwDart(match, 16, 2); // D16 -> Winst!
+
+  store = recordCompletedMatch(store, match);
+  saveStore(store, fakeStorage);
+
+  const reloaded = loadStore(fakeStorage);
+  const gabriel = reloaded.players.find((p) => p.name === 'Gabriel');
+  assert.equal(gabriel.stats.gamesPlayed, 1);
+  assert.equal(gabriel.stats.gamesWon, 1);
+  assert.equal(gabriel.stats.highestCheckout, 101);
+  assert.equal(reloaded.players.some((p) => p.name === 'DartBot'), false);
+  assert.equal(reloaded.history.length, 1);
+  assert.equal(reloaded.history[0].winnerName, 'Gabriel');
+});

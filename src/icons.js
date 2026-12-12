@@ -1,0 +1,29 @@
+/**
+ * Strakke inline SVG-iconen in Material-stijl + Cricket-markeringen (/, X, ⊗).
+ */
+
+export const ICONS = {
+  stats: `<svg class="svg-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg>`,
+  settings: `<svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  theme: `<svg class="svg-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg>`,
+  sun: `<svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`,
+  back: `<svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>`,
+  undo: `<svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>`,
+  play: `<svg class="svg-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>`,
+  next: `<svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
+  close: `<svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`,
+  plus: `<svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
+};
+
+export function renderCricketMarkSvg(count) {
+  if (count <= 0) {
+    return `<svg class="cricket-mark-svg" viewBox="0 0 32 32" aria-label="0 markeringen"><circle cx="16" cy="16" r="2.2" fill="currentColor" opacity="0.22"/></svg>`;
+  }
+  if (count === 1) {
+    return `<svg class="cricket-mark-svg" viewBox="0 0 32 32" aria-label="1 markering"><line x1="8" y1="24" x2="24" y2="8" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>`;
+  }
+  if (count === 2) {
+    return `<svg class="cricket-mark-svg" viewBox="0 0 32 32" aria-label="2 markeringen"><line x1="8" y1="24" x2="24" y2="8" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="8" y1="8" x2="24" y2="24" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>`;
+  }
+  return `<svg class="cricket-mark-svg" viewBox="0 0 32 32" aria-label="Gesloten"><circle cx="16" cy="16" r="11.5" fill="none" stroke="currentColor" stroke-width="2.8"/><line x1="9" y1="23" x2="23" y2="9" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><line x1="9" y1="9" x2="23" y2="23" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>`;
+}

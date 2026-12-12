@@ -1,0 +1,183 @@
+import { createDart } from './dart.js';
+import { applyX01Dart, commitX01Turn, createX01PlayerState } from './x01.js';
+import { applyCricketDart, createCricketPlayerState } from './cricket.js';
+import { pickBotDart } from './bot.js';
+
+const X01_START = { '101': 101, '301': 301, '501': 501 };
+
+function cloneCore(state) {
+  const { undoStack, ...rest } = state;
+  return structuredClone(rest);
+}
+
+function emptyTurn() {
+  return { darts: [], busted: false, won: false, turnPoints: 0 };
+}
+
+export function createMatch({ mode = '501', doubleOut = true, players = [] }) {
+  if (!['101', '301', '501', 'cricket'].includes(mode)) {
+    throw new Error(`Onbekend speltype: ${mode}`);
+  }
+  if (!players.length || players.length > 4) {
+    throw new Error('Kies 1 tot 4 spelers');
+  }
+
+  const startScore = X01_START[mode] ?? 0;
+
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    startedAt: new Date().toISOString(),
+    mode,
+    doubleOut: mode === 'cricket' ? false : Boolean(doubleOut),
+    round: 1,
+    activePlayerIndex: 0,
+    finished: false,
+    winnerIndex: null,
+    currentTurn: emptyTurn(),
+    players: players.map((p, idx) => ({
+      id: p.id || `p-${idx + 1}`,
+      name: (p.name || `Speler ${idx + 1}`).trim(),
+      isBot: Boolean(p.isBot),
+      botAverage: Number(p.botAverage) || 50,
+      x01: mode === 'cricket' ? null : createX01PlayerState(startScore),
+      cricket: mode === 'cricket' ? createCricketPlayerState() : null,
+    })),
+    undoStack: [],
+  };
+}
+
+export function getActiveX01EffectiveScore(state) {
+  if (state.mode === 'cricket') return 0;
+  const player = state.players[state.activePlayerIndex];
+  if (state.currentTurn.busted) return player.x01.score;
+  const pts = state.currentTurn.darts.reduce((sum, d) => sum + d.points, 0);
+  return player.x01.score - pts;
+}
+
+export function getThreeDartAverage(player, mode, currentTurn = null, isActive = false) {
+  if (mode === 'cricket') {
+    const darts = player.cricket.dartsThrown;
+    const marks = player.cricket.totalMarks;
+    return darts > 0 ? (marks / darts) * 3 : 0;
+  }
+  const extraDarts = isActive && currentTurn ? currentTurn.darts.length : 0;
+  const extraPts = isActive && currentTurn && !currentTurn.busted ? currentTurn.turnPoints : 0;
+  const darts = player.x01.dartsThrown + extraDarts;
+  const pts = player.x01.totalPoints + extraPts;
+  return darts > 0 ? (pts / darts) * 3 : 0;
+}
+
+/**
+ * Registreert één gegooide pijl voor de actieve speler.
+ * Stopt bij maximaal 3 pijlen, bust of winst.
+ */
+export function throwDart(state, sector, multiplier = 1) {
+  if (state.finished) return state;
+  if (state.currentTurn.busted || state.currentTurn.darts.length >= 3) {
+    return state;
+  }
+
+  const dart = createDart(sector, multiplier);
+  const snapshot = cloneCore(state);
+  const next = cloneCore(state);
+  next.undoStack = [...state.undoStack, snapshot];
+
+  const activePlayer = next.players[next.activePlayerIndex];
+
+  if (next.mode !== 'cricket') {
+    const res = applyX01Dart(activePlayer.x01.score, next.currentTurn.darts, dart, next.doubleOut);
+    next.currentTurn = {
+      darts: res.turnDarts,
+      busted: res.busted,
+      won: res.won,
+      turnPoints: res.turnPoints,
+    };
+
+    if (res.won) {
+      commitX01Turn(activePlayer.x01, next.currentTurn);
+      next.finished = true;
+      next.winnerIndex = next.activePlayerIndex;
+    }
+    return next;
+  }
+
+  // Cricket: markeringen direct zichtbaar in de beurt
+  const res = applyCricketDart(next.players, next.activePlayerIndex, dart);
+  next.currentTurn.darts.push(dart);
+  next.currentTurn.turnPoints += res.pointsAdded;
+
+  if (res.won) {
+    next.currentTurn.won = true;
+    activePlayer.cricket.turns.push({
+      darts: next.currentTurn.darts,
+      points: next.currentTurn.turnPoints,
+      won: true,
+    });
+    next.finished = true;
+    next.winnerIndex = next.activePlayerIndex;
+  }
+  return next;
+}
+
+/**
+ * Rondt de lopende beurt af en geeft de beurt door aan de volgende speler.
+ * Vereist ten minste 1 pijl (of een busted beurt) zodat dubbel tikken niemand overslaat.
+ */
+export function nextTurn(state) {
+  if (state.finished) return state;
+  if (state.currentTurn.darts.length === 0) return state;
+
+  const snapshot = cloneCore(state);
+  const next = cloneCore(state);
+  next.undoStack = [...state.undoStack, snapshot];
+
+  const activePlayer = next.players[next.activePlayerIndex];
+  if (next.mode !== 'cricket') {
+    commitX01Turn(activePlayer.x01, next.currentTurn);
+  } else {
+    activePlayer.cricket.turns.push({
+      darts: next.currentTurn.darts,
+      points: next.currentTurn.turnPoints,
+      won: false,
+    });
+  }
+
+  const nextIdx = (next.activePlayerIndex + 1) % next.players.length;
+  if (nextIdx === 0) {
+    next.round += 1;
+  }
+  next.activePlayerIndex = nextIdx;
+  next.currentTurn = emptyTurn();
+  return next;
+}
+
+/**
+ * Stapt onbeperkt één handeling terug (pijl of beurtwissel).
+ */
+export function undo(state) {
+  if (!state.undoStack.length) return state;
+  const previous = state.undoStack[state.undoStack.length - 1];
+  return {
+    ...structuredClone(previous),
+    undoStack: state.undoStack.slice(0, -1),
+  };
+}
+
+/**
+ * Laat de actieve DartBot maximaal 3 pijlen gooien (zonder automatisch Volgende te klikken).
+ */
+export function playBotTurn(state, rng = Math.random) {
+  let current = state;
+  const active = current.players[current.activePlayerIndex];
+  if (!active?.isBot || current.finished) return current;
+
+  while (
+    !current.finished &&
+    !current.currentTurn.busted &&
+    current.currentTurn.darts.length < 3
+  ) {
+    const dart = pickBotDart(current, rng);
+    current = throwDart(current, dart.sector, dart.multiplier);
+  }
+  return current;
+}
