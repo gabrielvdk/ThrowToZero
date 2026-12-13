@@ -1,26 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Throw to Zero: alleen merkblauw, wit en oranje -->
   <rect width="512" height="512" rx="112" fill="#1E5EFF"/>
-  <!-- Subtiel doelwit rechtsboven -->
-  <circle cx="372" cy="140" r="76" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="18"/>
-  <circle cx="372" cy="140" r="38" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="16"/>
-  <circle cx="372" cy="140" r="13" fill="#FFFFFF" fill-opacity="0.9"/>
+  <!-- Dartbord: witte ringen, oranje bull -->
+  <circle cx="256" cy="256" r="196" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="154" fill="#1E5EFF"/>
+  <circle cx="256" cy="256" r="114" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="72" fill="#1E5EFF"/>
+  <circle cx="256" cy="256" r="38" fill="#FF6A1F"/>
 
-  <!-- Snelheidsstrepen zoals Note to Self -->
-  <g stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" opacity="0.9">
-    <line x1="88" y1="352" x2="128" y2="312"/>
-    <line x1="108" y1="392" x2="178" y2="322"/>
-    <line x1="158" y1="414" x2="196" y2="376"/>
+  <!-- Pijl vanaf linksonder: eerst een blauwe rand als uitsparing, dan wit -->
+  <g transform="translate(256 256) rotate(135)" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#1E5EFF" fill="#1E5EFF">
+      <line x1="6" y1="0" x2="46" y2="0" stroke-width="34"/>
+      <line x1="46" y1="0" x2="128" y2="0" stroke-width="58"/>
+      <line x1="128" y1="0" x2="192" y2="0" stroke-width="34"/>
+      <path d="M170 -6 L206 -48 L252 -48 L224 -6 Z" stroke-width="22"/>
+      <path d="M170 6 L206 48 L252 48 L224 6 Z" stroke-width="22"/>
+    </g>
+    <g stroke="#FFFFFF" fill="#FFFFFF">
+      <line x1="6" y1="0" x2="46" y2="0" stroke-width="14"/>
+      <line x1="46" y1="0" x2="128" y2="0" stroke-width="38"/>
+      <line x1="128" y1="0" x2="192" y2="0" stroke-width="14"/>
+      <path d="M170 -6 L206 -48 L252 -48 L224 -6 Z" stroke-width="2"/>
+      <path d="M170 6 L206 48 L252 48 L224 6 Z" stroke-width="2"/>
+    </g>
   </g>
-
-  <!-- Dart-punt & barrel (wit) -->
-  <path d="M362 150 L292 220" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
-  <path d="M300 212 L212 300" stroke="#FFFFFF" stroke-width="36" stroke-linecap="round"/>
-  <!-- Merkblauw cutout-rand tussen barrel en oranje flight -->
-  <path d="M226 286 L154 276 L112 318 L180 332 L194 400 L236 358 Z"
-        fill="#1E5EFF" stroke="#1E5EFF" stroke-width="26" stroke-linejoin="round"/>
-  <!-- Oranje flight (#FF6A1F) -->
-  <path d="M226 286 L154 276 L112 318 L180 332 L194 400 L236 358 Z"
-        fill="#FF6A1F" stroke="#FF6A1F" stroke-width="6" stroke-linejoin="round"/>
-  <!-- Schacht-accent over de flight -->
-  <line x1="224" y1="288" x2="152" y2="360" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
 </svg>

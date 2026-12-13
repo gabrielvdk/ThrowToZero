@@ -1,17 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <!-- Transparant logo-icoon voor in de blauwe bovenbalk (#1E5EFF) -->
-  <g stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.9">
-    <line x1="10" y1="68" x2="20" y2="58"/>
-    <line x1="15" y1="78" x2="32" y2="61"/>
-    <line x1="28" y1="84" x2="37" y2="75"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 432 432">
+  <!-- Logo zonder vlak, voor in de blauwe bovenbalk (#1E5EFF) -->
+  <!-- Dartbord: witte ringen, oranje bull -->
+  <circle cx="256" cy="256" r="196" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="154" fill="#1E5EFF"/>
+  <circle cx="256" cy="256" r="114" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="72" fill="#1E5EFF"/>
+  <circle cx="256" cy="256" r="38" fill="#FF6A1F"/>
+
+  <!-- Pijl vanaf linksonder: eerst een blauwe rand als uitsparing, dan wit -->
+  <g transform="translate(256 256) rotate(135)" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#1E5EFF" fill="#1E5EFF">
+      <line x1="6" y1="0" x2="46" y2="0" stroke-width="34"/>
+      <line x1="46" y1="0" x2="128" y2="0" stroke-width="58"/>
+      <line x1="128" y1="0" x2="192" y2="0" stroke-width="34"/>
+      <path d="M170 -6 L206 -48 L252 -48 L224 -6 Z" stroke-width="22"/>
+      <path d="M170 6 L206 48 L252 48 L224 6 Z" stroke-width="22"/>
+    </g>
+    <g stroke="#FFFFFF" fill="#FFFFFF">
+      <line x1="6" y1="0" x2="46" y2="0" stroke-width="14"/>
+      <line x1="46" y1="0" x2="128" y2="0" stroke-width="38"/>
+      <line x1="128" y1="0" x2="192" y2="0" stroke-width="14"/>
+      <path d="M170 -6 L206 -48 L252 -48 L224 -6 Z" stroke-width="2"/>
+      <path d="M170 6 L206 48 L252 48 L224 6 Z" stroke-width="2"/>
+    </g>
   </g>
-  <circle cx="76" cy="20" r="11" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="3.5"/>
-  <circle cx="76" cy="20" r="3.5" fill="#FFFFFF"/>
-  <path d="M74 22 L57 39" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-  <path d="M59 37 L39 57" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-  <path d="M43 53 L26 51 L17 60 L33 63 L36 79 L45 70 Z"
-        fill="#1E5EFF" stroke="#1E5EFF" stroke-width="6" stroke-linejoin="round"/>
-  <path d="M43 53 L26 51 L17 60 L33 63 L36 79 L45 70 Z"
-        fill="#FF6A1F" stroke="#FF6A1F" stroke-width="1.5" stroke-linejoin="round"/>
-  <line x1="42" y1="54" x2="27" y2="69" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
 </svg>
