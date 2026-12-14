@@ -12,7 +12,7 @@ if (!site || !existsSync(join(site, 'CNAME'))) {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const target = resolve(site, 'throwtozero', 'app');
-const files = ['index.html', 'manifest.webmanifest', 'sw.js', 'icon.svg', 'icon-mark.svg', 'src'];
+const files = ['index.html', 'manifest.webmanifest', 'sw.js', 'icon.svg', 'icon-mark.svg', 'icons', 'src'];
 
 rmSync(target, { recursive: true, force: true });
 mkdirSync(target, { recursive: true });

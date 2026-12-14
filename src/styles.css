@@ -1150,6 +1150,56 @@ button {
   padding-top: 4px;
 }
 
+/* Installeermelding (PWA) */
+.install-card {
+  position: fixed;
+  /* boven de Start-knop, rechts uitgelijnd */
+  right: max(24px, calc(50vw - 566px));
+  bottom: 100px;
+  width: min(420px, calc(100vw - 32px));
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 14px;
+  padding: 14px 14px 14px 16px;
+  background: var(--bg);
+  color: var(--on-bg);
+  border: 1px solid var(--outline-variant);
+  border-radius: 20px;
+  box-shadow: var(--shadow-sheet);
+  transform: translateY(calc(100% + 40px));
+  visibility: hidden;
+  transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s linear .28s;
+}
+.install-card.show {
+  transform: none;
+  visibility: visible;
+  transition: transform .28s cubic-bezier(.2,.8,.2,1);
+}
+.install-icon { width: 44px; height: 44px; border-radius: 11px; flex-shrink: 0; }
+.install-text { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 1.35; color: var(--on-variant); }
+.install-text strong { font-size: 16px; font-weight: 700; color: var(--on-bg); }
+.install-text b { font-weight: 600; color: var(--on-bg); }
+.install-share { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; color: var(--primary); }
+.install-actions { display: flex; gap: 8px; margin-left: auto; }
+.install-actions .btn-filled, .install-actions .btn-tonal { min-height: 40px; }
+.install-card .btn-text {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 99px;
+  color: var(--primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+.install-card .btn-text:hover { background: var(--surface-container); }
+@media (max-width: 600px) {
+  .install-card { left: 16px; right: 16px; bottom: 96px; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .install-card, .install-card.show { transition: none; }
+}
+
 /* Snackbar */
 .snackbar {
   position: fixed;

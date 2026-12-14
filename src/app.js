@@ -1,4 +1,5 @@
 import { getCricketSectors } from './dart.js';
+import { initInstallPrompt } from './install.js';
 import { getCheckoutSuggestion } from './checkout.js';
 import {
   canFinishWithTotal,
@@ -73,6 +74,7 @@ const ui = {
 const appEl = document.getElementById('app');
 const snackEl = document.getElementById('snackbar');
 let snackTimer = null;
+let installPrompt = null;
 
 const wakeLock = createWakeLockController((status) => {
   ui.wakeStatus = status;
@@ -983,6 +985,7 @@ function render() {
     html += renderConfirmExitModal();
   }
   appEl.innerHTML = html;
+  installPrompt?.refresh();
 }
 
 /* ---------------- Events ---------------- */
@@ -1272,6 +1275,12 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
+
+// Installeermelding alleen op het startscherm, nooit midden in een potje.
+installPrompt = initInstallPrompt({
+  canShow: () => ui.screen === 'lobby' && !ui.modal,
+  onInstalled: () => showSnack('Throw to Zero is geïnstalleerd'),
+});
 
 applyTheme();
 render();

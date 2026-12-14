@@ -1,4 +1,4 @@
-const CACHE_NAME = 'throw-to-zero-v5';
+const CACHE_NAME = 'throw-to-zero-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -18,7 +18,10 @@ const ASSETS = [
   './src/bot.js',
   './src/engine.js',
   './src/storage.js',
-  './src/wake-lock.js'
+  './src/wake-lock.js',
+  './src/install.js',
+  './icons/icon-192.png',
+  './icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
