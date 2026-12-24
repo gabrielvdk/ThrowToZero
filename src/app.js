@@ -501,14 +501,14 @@ function renderLobby() {
               </button>
             `}
           </div>
-        </section>
 
-        <section>
           <div class="section-label">Oefenen met DartBot</div>
           <div class="group" role="radiogroup" aria-label="DartBot">
             ${renderBotChoices()}
           </div>
+        </section>
 
+        <section>
           <div class="section-label">Spelers (1 t/m 4)</div>
           <div class="group">
             ${ui.roster.map((p, idx) => ui.editingIdx === idx ? `
@@ -636,6 +636,32 @@ function renderBotBanner(match) {
   `;
 }
 
+/** Beurtverloop zoals op een krijtbord: nieuwste beurt boven. Vult de vrije ruimte op een tablet. */
+function renderTurnLog(player) {
+  const turns = player.x01.turns;
+  if (!turns.length) return '<div class="turn-log"></div>';
+  let rest = player.x01.score;
+  const rows = turns.map((_, i) => turns[turns.length - 1 - i]).map((turn) => {
+    const row = { turn, rest };
+    rest += turn.points;
+    return row;
+  });
+  return `
+    <div class="turn-log">
+      <ol class="tabular" aria-label="Beurten van ${escapeHtml(player.name)}">
+        <li class="turn-log-head"><span>Worp</span><span>Score</span><span>Rest</span></li>
+        ${rows.map(({ turn, rest: left }) => `
+          <li>
+            <span class="turn-log-darts">${turn.darts.some((d) => d.isTotal) ? '' : turn.darts.map((d) => d.label).join(' · ')}</span>
+            <span class="turn-log-score ${turn.points >= 100 ? 'high' : ''}">${turn.busted ? 'Bust' : turn.points}</span>
+            <span class="turn-log-rest">${left}</span>
+          </li>
+        `).join('')}
+      </ol>
+    </div>
+  `;
+}
+
 function renderX01Board(match) {
   const soloClass = match.players.length === 1 ? 'solo' : '';
   const activeIdx = match.activePlayerIndex;
@@ -673,10 +699,13 @@ function renderX01Board(match) {
                 </div>
               ` : ''}
 
+              ${renderTurnLog(p)}
+
               <div class="player-meta tabular">
                 <span>Gem: <strong>${avg.toFixed(1)}</strong></span>
                 <span>Hoogste: <strong>${p.x01.highestTurn}</strong></span>
                 <span>${lastTurn ? `Vorige: ${lastTurn.busted ? 'Bust' : lastTurn.points}` : 'Start'}</span>
+                <span>Pijlen: <strong>${p.x01.dartsThrown + (isActive ? match.currentTurn.darts.length : 0)}</strong></span>
               </div>
             </article>
           `;

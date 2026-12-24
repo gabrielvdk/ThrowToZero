@@ -797,6 +797,35 @@ button {
   margin-top: auto;
 }
 
+/* Beurtverloop en grotere scores: alleen als er ruimte voor is (tablet, laptop) */
+.turn-log { display: none; }
+.player-meta span:nth-child(4) { display: none; }
+
+@media (min-width: 860px) and (min-height: 600px) {
+  .player-card { container-type: inline-size; }
+  .player-score { font-size: clamp(64px, 40cqw, 168px); letter-spacing: -0.03em; }
+  .player-meta { font-size: clamp(12px, 5cqw, 15px); }
+  .player-meta span:nth-child(3) { display: none; }
+  .player-meta span:nth-child(4) { display: inline; }
+  .turn-log { display: block; position: relative; flex: 1; min-height: 0; }
+  /* Kolom met wrap: beurten die niet meer passen vallen in hun geheel weg */
+  .turn-log ol {
+    position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; overflow: hidden;
+    display: flex; flex-flow: column wrap; align-content: flex-start;
+  }
+  .turn-log li {
+    width: 100%; height: 36px; flex: none; padding: 0 4px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 52px 48px; gap: 6px; align-items: center;
+    border-top: 1px solid var(--outline-variant); font-size: 18px; text-align: right;
+  }
+  .turn-log .turn-log-head { height: 26px; border-top: 0; font-size: 13px; color: var(--on-variant); }
+  .turn-log-head span:first-child, .turn-log-darts { text-align: left; }
+  .turn-log-darts { font-size: 14px; color: var(--on-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .turn-log-score { font-weight: 700; }
+  .turn-log-score.high { color: var(--orange-tag-fg); }
+  .turn-log-rest { color: var(--on-variant); }
+}
+
 .checkout-box {
   background: var(--orange-tag-bg);
   color: var(--orange-tag-fg);
@@ -1763,7 +1792,8 @@ small.pv.dead { opacity: 0.5; }
   .player-score { font-size: 38px; letter-spacing: -1px; }
   .x01-cards[data-count="1"] .player-score { font-size: 52px; }
   .player-meta { font-size: 11px; }
-  .player-meta span:nth-child(n+2) { display: none; }
+  .player-meta span:nth-child(2) { display: none; }
+  .x01-cards[data-count="3"] .player-meta span:nth-child(3) { display: none; }
   .x01-cards[data-count="1"] .player-meta span { display: inline; }
   .checkout-box { flex-direction: column; align-items: flex-start; gap: 3px; padding: 5px 7px; border-radius: 9px; font-size: 11px; }
   .checkout-box .checkout-step { font-size: 12px; padding: 1px 5px; }
