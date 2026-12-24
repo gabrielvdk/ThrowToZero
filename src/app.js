@@ -5,13 +5,14 @@ import {
   canFinishWithTotal,
   createMatch,
   getActiveX01EffectiveScore,
+  getPreviousBotTurn,
   getThreeDartAverage,
   isPossibleTurnTotal,
   nextTurn,
-  playBotTurn,
+  playBotsUntilHuman,
   throwDart,
   throwTurnTotal,
-  undo,
+  undoToHuman,
 } from './engine.js';
 import {
   createEmptyStats,
@@ -60,7 +61,7 @@ const ui = {
   botAdaptive: Boolean(store.preferences.botAdaptive),
   newPlayerDraft: '',
   editingIdx: null, // index in roster waarvan de naam bewerkt wordt
-  inputMode: store.preferences.inputMode || 'pad',
+  inputMode: store.preferences.inputMode || 'rows',
   totalDraft: '',
   inputMenuOpen: false,
   finishPrompt: null, // { total } bij Beurttotaal: met de hoeveelste pijl uitgegooid?
@@ -247,16 +248,14 @@ function handleNextTurn() {
   ui.multiplier = 1;
   ui.totalDraft = '';
 
-  const active = ui.match.players[ui.match.activePlayerIndex];
-  if (active?.isBot && !ui.match.finished) {
-    ui.match = playBotTurn(ui.match);
-  }
+  // De bot gooit en geeft de beurt meteen door; de banner toont wat hij gooide
+  ui.match = playBotsUntilHuman(ui.match);
   render();
 }
 
 function handleUndo() {
   if (!ui.match || ui.match.undoStack.length === 0) return;
-  ui.match = undo(ui.match);
+  ui.match = undoToHuman(ui.match);
   ui.matchSaved = false;
   ui.multiplier = 1;
   ui.totalDraft = '';
@@ -360,6 +359,8 @@ function renderLobby() {
     '501': 'Klassieker',
     cricket: ui.cricketBull ? '20–15 + Bull' : '20–15',
   };
+  const inputModes = availableInputModes(ui.mode);
+  const currentInput = currentInputMode();
 
   return `
     <header class="topbar">
@@ -399,6 +400,21 @@ function renderLobby() {
                   <button class="mode-btn ${ui.mode === m ? 'active' : ''}" data-mode="${m}">
                     <span>${m === 'cricket' ? 'Cricket' : m}</span>
                     <small>${modeMeta[m]}</small>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="section-label">Invoer</div>
+          <div class="group">
+            <div class="group-row">
+              <div class="mode-grid input-grid" role="radiogroup" aria-label="Invoermethode">
+                ${inputModes.map((m) => `
+                  <button class="mode-btn ${currentInput === m ? 'active' : ''}" role="radio" aria-checked="${currentInput === m}" data-input-mode="${m}">
+                    ${ICONS['mode_' + m]}
+                    <span>${INPUT_MODES[m].label}</span>
+                    <small>${INPUT_MODES[m].sub}</small>
                   </button>
                 `).join('')}
               </div>
@@ -551,6 +567,18 @@ function formatSavedSummary(id, name) {
 
 /* ---------------- Rendering: Match View ---------------- */
 
+function renderBotBanner(match) {
+  const last = getPreviousBotTurn(match);
+  if (!last) return '';
+  const { player, turn } = last;
+  const result = match.mode === 'cricket' ? '' : turn.busted ? ' (bust)' : ` (${turn.points})`;
+  return `
+    <div class="turn-banner" role="status">
+      <span><strong>${escapeHtml(player.name)}</strong> gooide ${turn.darts.map((d) => d.label).join(' · ')}${result}</span>
+    </div>
+  `;
+}
+
 function renderX01Board(match) {
   const soloClass = match.players.length === 1 ? 'solo' : '';
   const activeIdx = match.activePlayerIndex;
@@ -603,19 +631,13 @@ function renderX01Board(match) {
           <strong>BUST! Score blijft ${activePlayer.x01.score}.</strong>
           <span>Tik op Volgende of Ongedaan maken.</span>
         </div>
-      ` : activePlayer.isBot && !match.finished ? `
-        <div class="turn-banner">
-          <span><strong>${escapeHtml(activePlayer.name)}</strong> gooide ${match.currentTurn.darts.map((d) => d.label).join(' · ')} (${match.currentTurn.turnPoints}).</span>
-          <span class="tag orange">Tik op Volgende</span>
-        </div>
-      ` : ''}
+      ` : renderBotBanner(match)}
     </div>
   `;
 }
 
 function renderCricketBoard(match) {
   const activeIdx = match.activePlayerIndex;
-  const activePlayer = match.players[activeIdx];
 
   return `
     <div class="board-pane">
@@ -664,12 +686,7 @@ function renderCricketBoard(match) {
         </table>
       </div>
 
-      ${activePlayer.isBot && !match.finished ? `
-        <div class="turn-banner">
-          <span><strong>${escapeHtml(activePlayer.name)}</strong> gooide ${match.currentTurn.darts.map((d) => d.label).join(' · ')}.</span>
-          <span class="tag orange">Tik op Volgende</span>
-        </div>
-      ` : ''}
+      ${renderBotBanner(match)}
     </div>
   `;
 }

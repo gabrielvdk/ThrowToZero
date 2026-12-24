@@ -8,12 +8,15 @@ import {
   getActiveX01EffectiveScore,
   getThreeDartAverage,
   nextTurn,
+  getPreviousBotTurn,
   playBotTurn,
+  playBotsUntilHuman,
   throwDart,
   throwTurnTotal,
   isPossibleTurnTotal,
   canFinishWithTotal,
   undo,
+  undoToHuman,
 } from '../src/engine.js';
 import {
   createEmptyStats,
@@ -355,4 +358,39 @@ test('DartBot: MPR-instelling en adaptief niveau volgen de kalibratie', async ()
   }
   const t = getAdaptiveTarget(s);
   assert.ok(t < 50 && t > 35, `niveau zakt richting 26 (nu ${t.toFixed(1)})`);
+});
+
+test('DartBot geeft de beurt meteen door en gaat bij ongedaan maken in zijn geheel terug', () => {
+  for (const mode of ['501', 'cricket']) {
+    let s = createMatch({ mode, players: [{ name: 'Mens' }, { name: 'Bot', isBot: true }] });
+    assert.equal(getPreviousBotTurn(s), null);
+    s = throwDart(throwDart(throwDart(s, 20), 20), 20);
+    const before = s;
+    s = playBotsUntilHuman(nextTurn(s));
+    assert.equal(s.activePlayerIndex, 0);
+    assert.equal(s.round, 2);
+    assert.equal(s.currentTurn.darts.length, 0);
+    assert.equal(getPreviousBotTurn(s).turn.darts.length, 3);
+    s = undoToHuman(s);
+    assert.deepEqual(s, before);
+  }
+});
+
+test('Wint de DartBot, dan stopt het potje en kan de mens zijn beurt terughalen', () => {
+  let s = createMatch({ mode: '101', doubleOut: false, players: [{ name: 'Mens' }, { name: 'Bot', isBot: true }] });
+  s.players[1].x01.score = 1;
+  s = throwDart(s, 20);
+  const before = s;
+  for (let i = 0; i < 500 && !s.finished; i++) s = playBotsUntilHuman(nextTurn(before));
+  assert.equal(s.finished, true);
+  assert.equal(s.winnerIndex, 1);
+  assert.deepEqual(undoToHuman(s), before);
+});
+
+test('Eén tik is de standaardinvoer; oude standaard wordt eenmalig omgezet', () => {
+  const load = (preferences) => loadStore({ getItem: () => JSON.stringify({ preferences }) }).preferences.inputMode;
+  assert.equal(loadStore({ getItem: () => null }).preferences.inputMode, 'rows');
+  assert.equal(load({ inputMode: 'pad' }), 'rows');
+  assert.equal(load({ inputMode: 'board' }), 'board');
+  assert.equal(load({ inputMode: 'pad', inputModeVersion: 2 }), 'pad');
 });

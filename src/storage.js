@@ -10,7 +10,8 @@ const DEFAULT_STORE = {
     mode: '501',
     doubleOut: true,
     soundEnabled: false,
-    inputMode: 'pad', // 'pad' | 'rows' | 'board' | 'total'
+    inputMode: 'rows', // 'rows' | 'pad' | 'board' | 'total'
+    inputModeVersion: 2, // 2 = Eén tik is de standaard
     lastRoster: [], // ids van de spelers van het laatste potje
   },
   players: [],
@@ -41,13 +42,20 @@ function getDefaultBackend() {
     : null;
 }
 
+// Klassiek was de oude standaard en werd altijd meebewaard, ook zonder bewuste keuze.
+// Eenmalig overzetten naar Eén tik; andere keuzes blijven staan.
+function migratePreferences(saved = {}) {
+  if (saved.inputModeVersion >= 2) return saved;
+  return { ...saved, inputModeVersion: 2, ...(saved.inputMode === 'pad' ? { inputMode: 'rows' } : {}) };
+}
+
 export function loadStore(backend = getDefaultBackend()) {
   try {
     const raw = backend?.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_STORE);
     const parsed = JSON.parse(raw);
     return {
-      preferences: { ...DEFAULT_STORE.preferences, ...(parsed.preferences || {}) },
+      preferences: { ...DEFAULT_STORE.preferences, ...migratePreferences(parsed.preferences || {}) },
       players: Array.isArray(parsed.players)
         ? parsed.players
             .filter((p) => !isUntouchedDefaultPlayer(p))

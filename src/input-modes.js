@@ -7,14 +7,14 @@ import { applyX01Dart } from './x01.js';
 import { getCheckoutSuggestion } from './checkout.js';
 
 export const INPUT_MODES = {
-  pad: { label: 'Klassiek', short: 'Klassiek', sub: 'Kies S/D/T, dan het nummer' },
   rows: { label: 'Eén tik', short: 'Eén tik', sub: 'S, D en T naast elk nummer' },
+  pad: { label: 'Klassiek', short: 'Klassiek', sub: 'Kies S/D/T, dan het nummer' },
   board: { label: 'Dartbord', short: 'Bord', sub: 'Tik waar de pijl zit' },
   total: { label: 'Beurttotaal', short: 'Totaal', sub: 'Tik de score van de beurt' },
 };
 
 export function availableInputModes(gameMode) {
-  return gameMode === 'cricket' ? ['pad', 'rows', 'board'] : ['pad', 'rows', 'board', 'total'];
+  return gameMode === 'cricket' ? ['rows', 'pad', 'board'] : ['rows', 'pad', 'board', 'total'];
 }
 
 /** Beurttotaal bestaat niet bij Cricket; dan valt de invoer terug op Eén tik. */

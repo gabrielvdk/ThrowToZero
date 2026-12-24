@@ -427,6 +427,12 @@ button {
   transform: scale(0.96);
 }
 
+/* Invoermethode op het startscherm */
+.input-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.input-grid .mode-btn { min-height: 84px; padding: 8px 6px; font-size: 16px; }
+.input-grid .mode-btn small { line-height: 1.25; text-align: center; }
+.input-grid .svg-ic { width: 20px; height: 20px; }
+
 /* Tags & Badges */
 .tag {
   display: inline-flex;
