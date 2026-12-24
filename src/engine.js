@@ -247,10 +247,17 @@ export function playBotTurn(state, rng = Math.random) {
     !current.currentTurn.busted &&
     current.currentTurn.darts.length < 3
   ) {
-    const dart = pickBotDart(current, rng);
-    current = throwDart(current, dart.sector, dart.multiplier);
+    current = playBotDart(current, rng);
   }
   return current;
+}
+
+/** Laat de actieve DartBot precies één pijl gooien (voor het pijl-voor-pijl tempo). */
+export function playBotDart(state, rng = Math.random) {
+  const active = state.players[state.activePlayerIndex];
+  if (!active?.isBot || state.finished || state.currentTurn.busted || state.currentTurn.darts.length >= 3) return state;
+  const dart = pickBotDart(state, rng);
+  return throwDart(state, dart.sector, dart.multiplier);
 }
 
 /**

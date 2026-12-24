@@ -245,7 +245,7 @@ export function renderBoardInput(match, { locked, hint }) {
 
 const QUICK_TOTALS = [26, 41, 45, 60, 81, 85, 100, 140, 180];
 
-export function renderTotalInput(match, { locked, draft, finishPrompt }) {
+export function renderTotalInput(match, { locked, draft, finishPrompt, waitingFor = '' }) {
   const player = match.players[match.activePlayerIndex];
   const turn = match.currentTurn;
   const entered = turn.darts.length > 0;
@@ -253,7 +253,8 @@ export function renderTotalInput(match, { locked, draft, finishPrompt }) {
   const rest = value === null ? null : player.x01.score - value;
 
   let status = '<span class="muted">Tik de score van deze beurt</span>';
-  if (entered && turn.busted) status = `<span class="bad">Bust, score blijft ${player.x01.score}</span>`;
+  if (waitingFor) status = `<span class="muted">${waitingFor} gooit…</span>`;
+  else if (entered && turn.busted) status = `<span class="bad">Bust, score blijft ${player.x01.score}</span>`;
   else if (rest !== null && (rest < 0 || (match.doubleOut && rest === 1))) status = '<span class="bad">Bust</span>';
   else if (rest === 0) status = getCheckoutSuggestion(value, 3, match.doubleOut) ? '<span class="good">Uitgegooid!</span>' : '<span class="bad">Kan niet uit</span>';
   else if (rest !== null) {

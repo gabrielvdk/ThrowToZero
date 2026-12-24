@@ -10,6 +10,7 @@ import {
   nextTurn,
   getPreviousBotTurn,
   playBotTurn,
+  playBotDart,
   playBotsUntilHuman,
   throwDart,
   throwTurnTotal,
@@ -393,4 +394,15 @@ test('Eén tik is de standaardinvoer; oude standaard wordt eenmalig omgezet', ()
   assert.equal(load({ inputMode: 'pad' }), 'rows');
   assert.equal(load({ inputMode: 'board' }), 'board');
   assert.equal(load({ inputMode: 'pad', inputModeVersion: 2 }), 'pad');
+});
+
+test('DartBot pijl voor pijl: één pijl per stap en nooit meer dan drie', () => {
+  let s = createMatch({ mode: '501', players: [{ name: 'Mens' }, { name: 'Bot', isBot: true }] });
+  assert.equal(playBotDart(s), s, 'doet niets als de mens aan de beurt is');
+  s = nextTurn(throwDart(s, 20));
+  for (const n of [1, 2, 3, 3]) {
+    s = playBotDart(s);
+    assert.equal(s.currentTurn.darts.length, n);
+  }
+  assert.equal(s.activePlayerIndex, 1);
 });
