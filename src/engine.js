@@ -16,7 +16,7 @@ function emptyTurn() {
   return { darts: [], busted: false, won: false, turnPoints: 0 };
 }
 
-export function createMatch({ mode = '501', doubleOut = true, cricketBull = true, players = [] }) {
+export function createMatch({ mode = '501', doubleOut = true, cricketBull = true, bestOf = 1, players = [] }) {
   if (!['101', '301', '501', 'cricket'].includes(mode)) {
     throw new Error(`Onbekend speltype: ${mode}`);
   }
@@ -33,14 +33,18 @@ export function createMatch({ mode = '501', doubleOut = true, cricketBull = true
     doubleOut: mode === 'cricket' ? false : Boolean(doubleOut),
     cricketBull: mode === 'cricket' ? cricketBull !== false : true,
     round: 1,
+    leg: 1,
+    legsToWin: players.length > 1 ? Math.ceil((Number(bestOf) || 1) / 2) : 1,
+    legStarterIndex: 0,
     activePlayerIndex: 0,
-    finished: false,
+    finished: false, // de leg is uit; zie isMatchOver voor de hele wedstrijd
     winnerIndex: null,
     currentTurn: emptyTurn(),
     players: players.map((p, idx) => ({
       id: p.id || `p-${idx + 1}`,
       name: (p.name || `Speler ${idx + 1}`).trim(),
       isBot: Boolean(p.isBot),
+      legs: 0,
       botAverage: Number(p.botAverage) || 50,
       ...(Number.isFinite(p.botSkill) ? { botSkill: p.botSkill } : {}),
       ...(Number(p.botMpr) > 0 ? { botMpr: Number(p.botMpr) } : {}),
@@ -54,6 +58,46 @@ export function createMatch({ mode = '501', doubleOut = true, cricketBull = true
     })),
     undoStack: [],
   };
+}
+
+function finishLeg(state) {
+  state.finished = true;
+  state.winnerIndex = state.activePlayerIndex;
+  state.players[state.activePlayerIndex].legs += 1;
+}
+
+/** Is de hele wedstrijd beslist (en niet alleen deze leg)? */
+export function isMatchOver(state) {
+  if (!state.finished || state.winnerIndex === null) return false;
+  return state.players[state.winnerIndex].legs >= state.legsToWin;
+}
+
+/**
+ * Start de volgende leg: de stand gaat terug naar het begin en de volgende speler begint.
+ * Pijlen, punten en hoogste beurt tellen door, zodat gemiddelden over de hele wedstrijd gaan.
+ */
+export function nextLeg(state) {
+  if (!state.finished || isMatchOver(state)) return state;
+  const next = cloneCore(state);
+  next.undoStack = [...state.undoStack, cloneCore(state)];
+  next.leg += 1;
+  next.round = 1;
+  next.legStarterIndex = (state.legStarterIndex + 1) % state.players.length;
+  next.activePlayerIndex = next.legStarterIndex;
+  next.finished = false;
+  next.winnerIndex = null;
+  next.currentTurn = emptyTurn();
+  for (const p of next.players) {
+    if (p.x01) {
+      p.x01.score = X01_START[next.mode];
+      p.x01.turns = [];
+    } else {
+      p.cricket.score = 0;
+      p.cricket.turns = [];
+      for (const s of Object.keys(p.cricket.marks)) p.cricket.marks[s] = 0;
+    }
+  }
+  return next;
 }
 
 export function getActiveX01EffectiveScore(state) {
@@ -105,8 +149,7 @@ export function throwDart(state, sector, multiplier = 1) {
 
     if (res.won) {
       commitX01Turn(activePlayer.x01, next.currentTurn);
-      next.finished = true;
-      next.winnerIndex = next.activePlayerIndex;
+      finishLeg(next);
     }
     return next;
   }
@@ -123,8 +166,7 @@ export function throwDart(state, sector, multiplier = 1) {
       points: next.currentTurn.turnPoints,
       won: true,
     });
-    next.finished = true;
-    next.winnerIndex = next.activePlayerIndex;
+    finishLeg(next);
   }
   return next;
 }
@@ -184,8 +226,7 @@ export function throwTurnTotal(state, total, dartsUsed = 3) {
 
   if (finishes) {
     commitX01Turn(player.x01, next.currentTurn);
-    next.finished = true;
-    next.winnerIndex = next.activePlayerIndex;
+    finishLeg(next);
   }
   return next;
 }
@@ -214,7 +255,7 @@ export function nextTurn(state) {
   }
 
   const nextIdx = (next.activePlayerIndex + 1) % next.players.length;
-  if (nextIdx === 0) {
+  if (nextIdx === next.legStarterIndex) {
     next.round += 1;
   }
   next.activePlayerIndex = nextIdx;
@@ -275,11 +316,11 @@ export function playBotsUntilHuman(state, rng = Math.random) {
 
 /**
  * Stapt één handeling van een mens terug: een botbeurt gaat in zijn geheel mee terug,
- * zodat je nooit midden in de beurt van de bot belandt.
+ * zodat je nooit midden in de beurt van de bot belandt. Bij een gewonnen leg stopt hij.
  */
 export function undoToHuman(state) {
   let current = undo(state);
-  while (current.undoStack.length && current.players[current.activePlayerIndex].isBot) {
+  while (!current.finished && current.undoStack.length && current.players[current.activePlayerIndex].isBot) {
     current = undo(current);
   }
   return current;

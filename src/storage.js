@@ -1,3 +1,5 @@
+import { isMatchOver } from './engine.js';
+
 /**
  * Lokale opslag voor spelersprofielen, statistieken, historie en voorkeuren.
  */
@@ -9,6 +11,7 @@ const DEFAULT_STORE = {
     theme: 'system', // 'system' | 'light' | 'dark'
     mode: '501',
     doubleOut: true,
+    bestOf: 1, // 1 | 3 | 5 legs
     soundEnabled: false,
     inputMode: 'rows', // 'rows' | 'pad' | 'board' | 'total'
     inputModeVersion: 2, // 2 = Eén tik is de standaard
@@ -127,7 +130,7 @@ export function renameSavedPlayer(store, id, newName) {
  * Werkt de statistieken per opgeslagen speler bij en voegt de uitslag aan de historie toe.
  */
 export function recordCompletedMatch(store, match) {
-  if (!match.finished || match.winnerIndex === null) return store;
+  if (!isMatchOver(match)) return store;
 
   const updatedPlayers = store.players.map((p) => ({
     ...p,
@@ -149,6 +152,7 @@ export function recordCompletedMatch(store, match) {
       name: mp.name,
       isBot: mp.isBot,
       won,
+      legs: mp.legs,
       darts,
       score: isX01 ? mp.x01.score : mp.cricket.score,
       avg: Number(avg.toFixed(1)),
@@ -189,6 +193,7 @@ export function recordCompletedMatch(store, match) {
     finishedAt: new Date().toISOString(),
     mode: match.mode,
     doubleOut: match.doubleOut,
+    legsToWin: match.legsToWin,
     winnerName: match.players[match.winnerIndex].name,
     players: summaryPlayers,
   };

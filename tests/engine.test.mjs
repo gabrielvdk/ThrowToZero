@@ -7,6 +7,8 @@ import {
   createMatch,
   getActiveX01EffectiveScore,
   getThreeDartAverage,
+  isMatchOver,
+  nextLeg,
   nextTurn,
   getPreviousBotTurn,
   playBotTurn,
@@ -405,4 +407,72 @@ test('DartBot pijl voor pijl: één pijl per stap en nooit meer dan drie', () =>
     assert.equal(s.currentTurn.darts.length, n);
   }
   assert.equal(s.activePlayerIndex, 1);
+});
+
+const winLeg = (s) => throwDart(throwDart(s, 20, 3), s.players[s.activePlayerIndex].x01.score - 60, 1);
+const fewLegs = (bestOf) => {
+  // Stand op 80, zodat elke leg in twee pijlen te winnen is
+  const s = createMatch({ mode: '101', doubleOut: false, bestOf, players: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] });
+  s.players.forEach((p) => { p.x01.score = 80; });
+  return s;
+};
+const set80 = (s) => { s.players.forEach((p) => { p.x01.score = 80; }); return s; };
+
+test('Legs: best of 3 eindigt bij 2 gewonnen legs, beginner wisselt en statistieken tellen één wedstrijd', () => {
+  let s = winLeg(fewLegs(3));
+  assert.equal(s.finished, true);
+  assert.equal(isMatchOver(s), false);
+  assert.equal(recordCompletedMatch({ players: [], history: [] }, s).history.length, 0, 'losse leg wordt niet bewaard');
+
+  const legOver = s;
+  s = nextLeg(s);
+  assert.deepEqual([s.leg, s.round, s.activePlayerIndex, s.finished], [2, 1, 1, false]);
+  assert.deepEqual(s.players.map((p) => p.x01.score), [101, 101]);
+  assert.equal(s.players[0].x01.turns.length, 0);
+  assert.equal(s.players[0].x01.dartsThrown, 2, 'pijlen tellen door over legs');
+  assert.deepEqual(undo(s), legOver);
+
+  // Ronde telt pas op als de beginner van de leg weer aan de beurt is
+  let r = nextTurn(throwDart(s, 1));
+  assert.deepEqual([r.activePlayerIndex, r.round], [0, 1]);
+  r = nextTurn(throwDart(r, 1));
+  assert.deepEqual([r.activePlayerIndex, r.round], [1, 2]);
+
+  s = nextLeg(winLeg(set80(s))); // B wint: 1-1, A begint
+  assert.equal(s.activePlayerIndex, 0);
+  s = winLeg(set80(s));
+  assert.equal(isMatchOver(s), true);
+  assert.deepEqual(s.players.map((p) => p.legs), [2, 1]);
+  assert.equal(nextLeg(s), s);
+
+  const store = recordCompletedMatch({ players: [], history: [] }, s);
+  const a = store.players.find((p) => p.name === 'A').stats;
+  assert.deepEqual([a.gamesPlayed, a.gamesWon, a.x01Darts, a.x01Points], [1, 1, 4, 160]);
+  assert.deepEqual(store.history[0].players.map((p) => p.legs), [2, 1]);
+});
+
+test('Legs: solo speelt altijd één leg, Cricket begint elke leg opnieuw', () => {
+  assert.equal(createMatch({ bestOf: 5, players: [{ name: 'A' }] }).legsToWin, 1);
+  assert.equal(createMatch({ bestOf: 5, players: [{ name: 'A' }, { name: 'B' }] }).legsToWin, 3);
+  let s = createMatch({ mode: 'cricket', cricketBull: false, bestOf: 3, players: [{ name: 'A' }, { name: 'B' }] });
+  [[20, 19, 18], [17, 16, 15]].forEach((t, i) => {
+    t.forEach((n) => { s = throwDart(s, n, 3); });
+    if (i === 0) s = nextTurn(throwDart(nextTurn(s), 0));
+  });
+  assert.equal(s.finished, true);
+  s = nextLeg(s);
+  assert.ok(Object.values(s.players[0].cricket.marks).every((m) => m === 0));
+  assert.equal(s.players[0].cricket.totalMarks, 18);
+  assert.equal(s.players[0].cricket.turns.length, 0);
+});
+
+test('Legs: ongedaan maken na de openingsbeurt van de bot gaat terug naar de uitslag van de leg', () => {
+  // 501, zodat de bot nooit in zijn eerste beurt kan uitgooien
+  let s = createMatch({ mode: '501', doubleOut: false, bestOf: 3, players: [{ name: 'Mens' }, { name: 'Bot', isBot: true }] });
+  s.players[0].x01.score = 80;
+  const legOver = winLeg(s);
+  s = playBotsUntilHuman(nextLeg(legOver));
+  assert.equal(s.activePlayerIndex, 0);
+  assert.equal(s.round, 1);
+  assert.deepEqual(undoToHuman(s), legOver);
 });

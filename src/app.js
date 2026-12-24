@@ -7,7 +7,9 @@ import {
   getActiveX01EffectiveScore,
   getPreviousBotTurn,
   getThreeDartAverage,
+  isMatchOver,
   isPossibleTurnTotal,
+  nextLeg,
   nextTurn,
   playBotDart,
   playBotsUntilHuman,
@@ -55,6 +57,7 @@ const ui = {
   mode: store.preferences.mode || '501',
   doubleOut: store.preferences.doubleOut ?? true,
   cricketBull: store.preferences.cricketBull ?? true,
+  bestOf: [1, 3, 5].includes(store.preferences.bestOf) ? store.preferences.bestOf : 1,
   roster: initialRoster,
   botEnabled: Boolean(store.preferences.botEnabled),
   botAverage: store.preferences.botAverage || 50,
@@ -113,6 +116,7 @@ function persistPrefs() {
       mode: ui.mode,
       doubleOut: ui.doubleOut,
       cricketBull: ui.cricketBull,
+      bestOf: ui.bestOf,
       inputMode: ui.inputMode,
       inputAsked: ui.inputAsked,
       lastRoster: ui.roster.map((r) => r.id),
@@ -212,6 +216,7 @@ function startNewMatch() {
     mode: ui.mode,
     doubleOut: ui.doubleOut,
     cricketBull: ui.cricketBull,
+    bestOf: ui.bestOf,
     players: roster,
   });
   ui.matchSaved = false;
@@ -227,7 +232,7 @@ function startNewMatch() {
 }
 
 function commitMatchResultIfNeeded() {
-  if (ui.match?.finished && !ui.matchSaved) {
+  if (ui.match && isMatchOver(ui.match) && !ui.matchSaved) {
     store = recordCompletedMatch(store, ui.match);
     saveStore(store);
     ui.matchSaved = true;
@@ -297,6 +302,19 @@ function handleNextTurn() {
   ui.totalDraft = '';
 
   // De bot geeft de beurt altijd zelf door; de banner toont wat hij gooide
+  if (ui.botPace === 'instant') ui.match = playBotsUntilHuman(ui.match);
+  render();
+  scheduleBotStep();
+}
+
+function handleNextLeg() {
+  if (!ui.match) return;
+  ui.match = nextLeg(ui.match);
+  ui.modal = null;
+  ui.multiplier = 1;
+  ui.totalDraft = '';
+  ui.finishPrompt = null;
+  // De bot kan deze leg beginnen
   if (ui.botPace === 'instant') ui.match = playBotsUntilHuman(ui.match);
   render();
   scheduleBotStep();
@@ -397,6 +415,27 @@ function setTheme(theme) {
 }
 
 /* ---------------- Rendering: Lobby ---------------- */
+
+function renderLegsRow(playerCount) {
+  const solo = playerCount < 2;
+  const bestOf = solo ? 1 : ui.bestOf;
+  const sub = solo ? 'Vanaf 2 spelers'
+    : bestOf === 1 ? 'Eén potje beslist'
+      : `Best of ${bestOf}: eerst bij ${Math.ceil(bestOf / 2)} wint`;
+  return `
+    <div class="group-row legs-row">
+      <div class="row-main">
+        <span class="row-title">Legs</span>
+        <span class="row-sub">${sub}</span>
+      </div>
+      <div class="seg-toggle" role="radiogroup" aria-label="Aantal legs">
+        ${[1, 3, 5].map((n) => `
+          <button role="radio" aria-checked="${bestOf === n}" class="${bestOf === n ? 'active' : ''}" data-best-of="${n}" ${solo ? 'disabled' : ''} aria-label="${n === 1 ? '1 leg' : `Best of ${n}`}">${n}</button>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
 
 function currentBotChoice() {
   if (!ui.botEnabled) return 'none';
@@ -500,6 +539,7 @@ function renderLobby() {
                 <span class="switch ${ui.cricketBull ? 'on' : ''}"></span>
               </button>
             `}
+            ${renderLegsRow(roster.length)}
           </div>
 
           <div class="section-label">Oefenen met DartBot</div>
@@ -615,6 +655,16 @@ function formatSavedSummary(id, name) {
 
 /* ---------------- Rendering: Match View ---------------- */
 
+/** Gewonnen legs als bolletjes; alleen bij best of 3 of 5. */
+function renderLegDots(match, player) {
+  if (match.legsToWin < 2) return '';
+  return `
+    <span class="leg-dots" role="img" aria-label="${player.legs} van ${match.legsToWin} legs gewonnen">
+      ${Array.from({ length: match.legsToWin }, (_, i) => `<i class="${i < player.legs ? 'won' : ''}"></i>`).join('')}
+    </span>
+  `;
+}
+
 function renderBotBanner(match) {
   if (isBotActive(match)) {
     const { darts, turnPoints, busted } = match.currentTurn;
@@ -685,7 +735,10 @@ function renderX01Board(match) {
                   <span>${escapeHtml(p.name)}</span>
                   ${p.isBot ? `<span class="tag neutral">${p.botAdaptive ? `Bot · ~${Math.round(getAdaptiveTarget(match))}` : 'Bot'}</span>` : ''}
                 </div>
-                ${isActive ? '<span class="tag orange-solid">Aan de beurt</span>' : ''}
+                <div class="player-head-end">
+                  ${isActive ? '<span class="tag orange-solid">Aan de beurt</span>' : ''}
+                  ${renderLegDots(match, p)}
+                </div>
               </div>
 
               <div class="player-score tabular">${displayScore}</div>
@@ -705,7 +758,7 @@ function renderX01Board(match) {
                 <span>Gem: <strong>${avg.toFixed(1)}</strong></span>
                 <span>Hoogste: <strong>${p.x01.highestTurn}</strong></span>
                 <span>${lastTurn ? `Vorige: ${lastTurn.busted ? 'Bust' : lastTurn.points}` : 'Start'}</span>
-                <span>Pijlen: <strong>${p.x01.dartsThrown + (isActive ? match.currentTurn.darts.length : 0)}</strong></span>
+                <span>Pijlen: <strong>${p.x01.turns.reduce((sum, t) => sum + t.darts.length, 0) + (isActive ? match.currentTurn.darts.length : 0)}</strong></span>
               </div>
             </article>
           `;
@@ -735,6 +788,7 @@ function renderCricketBoard(match) {
               ${match.players.map((p, idx) => `
                 <th class="${idx === activeIdx && !match.finished ? 'active-col' : ''}">
                   <div>${escapeHtml(p.name)}</div>
+                  ${renderLegDots(match, p)}
                   ${p.botAdaptive ? `<div class="bot-level">nu ~MPR ${getAdaptiveTarget(match).toFixed(1)}</div>` : ''}
                   ${idx === activeIdx && !match.finished ? '<span class="tag orange-solid" style="margin-top:4px;">Aan de beurt</span>' : ''}
                 </th>
@@ -883,7 +937,7 @@ function renderMatch() {
             <span>Terug</span>
           </button>
           <span class="tag blue mode-tag">${modeLabel}</span>
-          <span class="tag neutral tabular round-tag">Ronde ${match.round}</span>
+          <span class="tag neutral tabular round-tag">${match.legsToWin > 1 ? `Leg ${match.leg} · ` : ''}Ronde ${match.round}</span>
         </div>
 
         <div class="match-bar-right">
@@ -923,12 +977,15 @@ function renderWinnerModal() {
   const match = ui.match;
   if (!match?.finished || match.winnerIndex === null) return '';
   const winner = match.players[match.winnerIndex];
+  const matchOver = isMatchOver(match);
+  const withLegs = match.legsToWin > 1;
+  const nextStarter = match.players[(match.legStarterIndex + 1) % match.players.length];
 
   return `
     <div class="backdrop">
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Uitslag">
         <div class="sheet-head">
-          <h3>${escapeHtml(winner.name)} wint!</h3>
+          <h3>${escapeHtml(winner.name)} wint${matchOver ? '!' : ` leg ${match.leg}`}</h3>
           <span class="tag orange-solid">${match.mode === 'cricket' ? 'Cricket' : match.mode}</span>
         </div>
 
@@ -947,8 +1004,8 @@ function renderWinnerModal() {
                       : `${darts} pijlen · MPR ${avg.toFixed(1)} · ${p.cricket.score} pt`}
                   </span>
                 </div>
-                <span class="tag ${idx === match.winnerIndex ? 'orange-solid' : 'neutral'}">
-                  ${idx === match.winnerIndex ? 'Winnaar' : isX01 ? `${p.x01.score} over` : `${p.cricket.score} pt`}
+                <span class="tag tabular ${idx === match.winnerIndex ? 'orange-solid' : 'neutral'}">
+                  ${withLegs ? `${p.legs} ${p.legs === 1 ? 'leg' : 'legs'}` : idx === match.winnerIndex ? 'Winnaar' : isX01 ? `${p.x01.score} over` : `${p.cricket.score} pt`}
                 </span>
               </div>
             `;
@@ -960,8 +1017,13 @@ function renderWinnerModal() {
             ${ICONS.undo}
             <span>Laatste pijl terug</span>
           </button>
-          <button class="btn-tonal" data-action="exit-match">Terug naar start</button>
-          <button class="btn-filled" data-action="rematch">Opnieuw spelen</button>
+          ${matchOver ? `
+            <button class="btn-tonal" data-action="exit-match">Terug naar start</button>
+            <button class="btn-filled" data-action="rematch">Opnieuw spelen</button>
+          ` : `
+            <button class="btn-tonal" data-action="request-exit">Stoppen</button>
+            <button class="btn-filled" data-action="next-leg">${escapeHtml(`Leg ${match.leg + 1}: ${nextStarter.name} begint`)}</button>
+          `}
         </div>
       </div>
     </div>
@@ -1004,7 +1066,7 @@ function renderStatsModal() {
           ` : store.history.slice(0, 10).map((h) => `
             <div class="group-row">
               <div class="row-main">
-                <span class="row-title">${h.mode === 'cricket' ? 'Cricket' : h.mode} — ${escapeHtml(h.winnerName)} won</span>
+                <span class="row-title">${h.mode === 'cricket' ? 'Cricket' : h.mode} — ${escapeHtml(h.winnerName)} won${h.legsToWin > 1 ? ` (${[...h.players].sort((a, b) => b.won - a.won).map((p) => p.legs).join('–')})` : ''}</span>
                 <span class="row-sub">${h.players.map((p) => `${escapeHtml(p.name)} (${p.avg})`).join(' · ')}</span>
               </div>
               <span class="tag neutral">${new Date(h.finishedAt).toLocaleDateString('nl-NL')}</span>
@@ -1104,7 +1166,7 @@ function renderConfirmExitModal() {
 
 function render() {
   let html = ui.screen === 'match' && ui.match ? renderMatch() : renderLobby();
-  if (ui.screen === 'match' && ui.match?.finished) {
+  if (ui.screen === 'match' && ui.match?.finished && ui.modal !== 'confirm-exit') {
     html += renderWinnerModal();
   } else if (ui.modal === 'stats') {
     html += renderStatsModal();
@@ -1134,7 +1196,7 @@ appEl.addEventListener('click', (e) => {
 
   const {
     mode, mult, sector, directSector, directMult, action, removePlayer, addSaved, setTheme: themeVal,
-    hit, editPlayer, inputMode, pickInput, botChoice, totalKey, totalQuick, finishDarts,
+    hit, editPlayer, inputMode, pickInput, botChoice, bestOf, totalKey, totalQuick, finishDarts,
   } = target.dataset;
 
   if (hit) {
@@ -1157,6 +1219,13 @@ appEl.addEventListener('click', (e) => {
     ui.modal = null;
     setInputMode(pickInput);
     startNewMatch();
+    return;
+  }
+
+  if (bestOf) {
+    ui.bestOf = Number(bestOf);
+    persistPrefs();
+    render();
     return;
   }
 
@@ -1275,7 +1344,7 @@ appEl.addEventListener('click', (e) => {
       handleUndo();
       break;
     case 'request-exit':
-      if (!ui.match || ui.match.finished || (ui.match.undoStack.length === 0 && ui.match.currentTurn.darts.length === 0)) {
+      if (!ui.match || isMatchOver(ui.match) || (ui.match.undoStack.length === 0 && ui.match.currentTurn.darts.length === 0)) {
         exitToLobby();
       } else {
         ui.modal = 'confirm-exit';
@@ -1284,6 +1353,9 @@ appEl.addEventListener('click', (e) => {
       break;
     case 'exit-match':
       exitToLobby();
+      break;
+    case 'next-leg':
+      handleNextLeg();
       break;
     case 'rematch':
       commitMatchResultIfNeeded();
