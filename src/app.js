@@ -504,6 +504,11 @@ function renderLobby() {
         </section>
 
         <section>
+          <div class="section-label">Oefenen met DartBot</div>
+          <div class="group" role="radiogroup" aria-label="DartBot">
+            ${renderBotChoices()}
+          </div>
+
           <div class="section-label">Spelers (1 t/m 4)</div>
           <div class="group">
             ${ui.roster.map((p, idx) => ui.editingIdx === idx ? `
@@ -587,11 +592,6 @@ function renderLobby() {
               </div>
             </div>
           ` : ''}
-
-          <div class="section-label">Oefenen met DartBot</div>
-          <div class="group" role="radiogroup" aria-label="DartBot">
-            ${renderBotChoices()}
-          </div>
         </section>
       </div>
     </main>
