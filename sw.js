@@ -1,4 +1,4 @@
-const CACHE_NAME = 'throw-to-zero-v9';
+const CACHE_NAME = 'throw-to-zero-v10';
 const ASSETS = [
   './',
   './index.html',

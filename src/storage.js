@@ -12,6 +12,7 @@ const DEFAULT_STORE = {
     soundEnabled: false,
     inputMode: 'rows', // 'rows' | 'pad' | 'board' | 'total'
     inputModeVersion: 2, // 2 = Eén tik is de standaard
+    inputAsked: false, // eenmalige vraag bij het eerste potje al beantwoord?
     botPace: 'instant', // 'instant' = direct de score | 'darts' = pijl voor pijl
     lastRoster: [], // ids van de spelers van het laatste potje
   },

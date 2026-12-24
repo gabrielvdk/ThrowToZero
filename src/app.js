@@ -64,6 +64,7 @@ const ui = {
   newPlayerDraft: '',
   editingIdx: null, // index in roster waarvan de naam bewerkt wordt
   inputMode: store.preferences.inputMode || 'rows',
+  inputAsked: Boolean(store.preferences.inputAsked), // eenmalige vraag bij het eerste potje
   totalDraft: '',
   inputMenuOpen: false,
   finishPrompt: null, // { total } bij Beurttotaal: met de hoeveelste pijl uitgegooid?
@@ -113,6 +114,7 @@ function persistPrefs() {
       doubleOut: ui.doubleOut,
       cricketBull: ui.cricketBull,
       inputMode: ui.inputMode,
+      inputAsked: ui.inputAsked,
       lastRoster: ui.roster.map((r) => r.id),
       botEnabled: ui.botEnabled,
       botAverage: ui.botAverage,
@@ -196,6 +198,13 @@ function startNewMatch() {
   if (!ui.roster.length) {
     showSnack('Voeg eerst een speler toe');
     document.getElementById('new-player-input')?.focus();
+    return;
+  }
+  // Eenmalig, bij het eerste potje: hoe wil je scoren?
+  if (!ui.inputAsked) {
+    ui.modal = 'input-pick';
+    render();
+    document.querySelector('[data-pick-input].active')?.focus();
     return;
   }
   persistPrefs();
@@ -389,6 +398,33 @@ function setTheme(theme) {
 
 /* ---------------- Rendering: Lobby ---------------- */
 
+function currentBotChoice() {
+  if (!ui.botEnabled) return 'none';
+  return ui.botPace;
+}
+
+function renderBotChoices() {
+  const full = ui.roster.length >= 4;
+  const choices = [
+    { id: 'none', title: 'Geen bot', sub: 'Alleen echte spelers' },
+    { id: 'instant', title: 'Bot met directe score', sub: 'Geen wachttijd, jij bent meteen weer' },
+    { id: 'darts', title: 'Bot die pijl voor pijl gooit', sub: 'Kijk mee, ± 3 seconden per beurt' },
+  ];
+  const current = full ? 'none' : currentBotChoice();
+  return choices.map((c) => {
+    const disabled = full && c.id !== 'none';
+    return `
+      <button class="group-row clickable ${c.id === current ? 'selected' : ''}" role="radio" aria-checked="${c.id === current}" data-bot-choice="${c.id}" ${disabled ? 'disabled' : ''}>
+        <div class="row-main">
+          <span class="row-title">${c.title}</span>
+          <span class="row-sub">${disabled ? 'Maximaal 4 spelers bereikt' : c.sub}</span>
+        </div>
+        <span class="radio-dot" aria-hidden="true"></span>
+      </button>
+    `;
+  }).join('');
+}
+
 function renderLobby() {
   const roster = getEffectiveRoster();
   const availableSaved = store.players.filter(
@@ -400,8 +436,6 @@ function renderLobby() {
     '501': 'Klassieker',
     cricket: ui.cricketBull ? '20–15 + Bull' : '20–15',
   };
-  const inputModes = availableInputModes(ui.mode);
-  const currentInput = currentInputMode();
 
   return `
     <header class="topbar">
@@ -441,21 +475,6 @@ function renderLobby() {
                   <button class="mode-btn ${ui.mode === m ? 'active' : ''}" data-mode="${m}">
                     <span>${m === 'cricket' ? 'Cricket' : m}</span>
                     <small>${modeMeta[m]}</small>
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-          </div>
-
-          <div class="section-label">Invoer</div>
-          <div class="group">
-            <div class="group-row">
-              <div class="mode-grid input-grid" role="radiogroup" aria-label="Invoermethode">
-                ${inputModes.map((m) => `
-                  <button class="mode-btn ${currentInput === m ? 'active' : ''}" role="radio" aria-checked="${currentInput === m}" data-input-mode="${m}">
-                    ${ICONS['mode_' + m]}
-                    <span>${INPUT_MODES[m].label}</span>
-                    <small>${INPUT_MODES[m].sub}</small>
                   </button>
                 `).join('')}
               </div>
@@ -533,23 +552,6 @@ function renderLobby() {
                   `}
                 </div>
               </div>
-              <div class="group-row">
-                <div class="pace-block">
-                  <span class="row-title">Als de bot aan de beurt is</span>
-                  <div class="pace-grid" role="radiogroup" aria-label="Beurt van de bot">
-                    <button class="pace-btn ${ui.botPace === 'instant' ? 'active' : ''}" role="radio" aria-checked="${ui.botPace === 'instant'}" data-action="pace-instant">
-                      <span class="pace-demo tabular" aria-hidden="true"><b>60</b></span>
-                      <span>Direct de score</span>
-                      <small>Jij bent meteen weer</small>
-                    </button>
-                    <button class="pace-btn ${ui.botPace === 'darts' ? 'active' : ''}" role="radio" aria-checked="${ui.botPace === 'darts'}" data-action="pace-darts">
-                      <span class="pace-demo tabular darts" aria-hidden="true"><i>20</i><i>D10</i><i>20</i></span>
-                      <span>Pijl voor pijl</span>
-                      <small>Kijk mee, ± 3 seconden</small>
-                    </button>
-                  </div>
-                </div>
-              </div>
             ` : ''}
 
             ${ui.roster.length + (ui.botEnabled ? 1 : 0) < 4 ? `
@@ -586,21 +588,9 @@ function renderLobby() {
             </div>
           ` : ''}
 
-          <div class="section-label">Oefenen</div>
-          <div class="group">
-            <button
-              class="group-row clickable"
-              data-action="toggle-bot"
-              role="switch"
-              aria-checked="${ui.botEnabled}"
-              ${ui.roster.length >= 4 && !ui.botEnabled ? 'disabled' : ''}
-            >
-              <div class="row-main">
-                <span class="row-title">Speel tegen DartBot</span>
-                <span class="row-sub">${ui.roster.length >= 4 && !ui.botEnabled ? 'Maximaal 4 spelers bereikt' : 'Voeg een oefen-tegenstander toe'}</span>
-              </div>
-              <span class="switch ${ui.botEnabled ? 'on' : ''}"></span>
-            </button>
+          <div class="section-label">Oefenen met DartBot</div>
+          <div class="group" role="radiogroup" aria-label="DartBot">
+            ${renderBotChoices()}
           </div>
         </section>
       </div>
@@ -827,6 +817,7 @@ function renderInputMenu(match) {
       <button class="dd-trigger" data-action="toggle-input-menu" aria-haspopup="listbox" aria-expanded="${ui.inputMenuOpen}" title="Invoer wisselen">
         ${ICONS.input}
         <span class="dd-label">${INPUT_MODES[current].label}</span>
+        <span class="dd-short">${INPUT_MODES[current].short}</span>
         <span class="dd-caret" aria-hidden="true">${ICONS.caret}</span>
       </button>
       ${ui.inputMenuOpen ? `
@@ -1041,6 +1032,30 @@ function renderSettingsModal() {
   `;
 }
 
+function renderInputPickModal() {
+  const current = currentInputMode();
+  return `
+    <div class="backdrop" data-action="close-modal-backdrop">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Hoe wil je scoren?">
+        <div class="sheet-head">
+          <h3>Hoe wil je scoren?</h3>
+          <button class="icon-btn on-surface" data-action="close-modal" aria-label="Sluiten">${ICONS.close}</button>
+        </div>
+        <div class="input-grid">
+          ${availableInputModes(ui.mode).map((m) => `
+            <button class="mode-btn ${m === current ? 'active' : ''}" data-pick-input="${m}">
+              ${ICONS['mode_' + m]}
+              <span>${INPUT_MODES[m].label}</span>
+              <small>${INPUT_MODES[m].sub}</small>
+            </button>
+          `).join('')}
+        </div>
+        <p class="input-pick-hint">We vragen dit één keer. Wisselen kan altijd rechtsboven tijdens het potje.</p>
+      </div>
+    </div>
+  `;
+}
+
 function renderConfirmExitModal() {
   return `
     <div class="backdrop" data-action="close-modal-backdrop">
@@ -1066,6 +1081,8 @@ function render() {
     html += renderStatsModal();
   } else if (ui.modal === 'settings') {
     html += renderSettingsModal();
+  } else if (ui.modal === 'input-pick') {
+    html += renderInputPickModal();
   } else if (ui.modal === 'confirm-exit') {
     html += renderConfirmExitModal();
   }
@@ -1088,7 +1105,7 @@ appEl.addEventListener('click', (e) => {
 
   const {
     mode, mult, sector, directSector, directMult, action, removePlayer, addSaved, setTheme: themeVal,
-    hit, editPlayer, inputMode, totalKey, totalQuick, finishDarts,
+    hit, editPlayer, inputMode, pickInput, botChoice, totalKey, totalQuick, finishDarts,
   } = target.dataset;
 
   if (hit) {
@@ -1103,6 +1120,22 @@ appEl.addEventListener('click', (e) => {
     const input = document.getElementById('rename-input');
     input?.focus();
     input?.select();
+    return;
+  }
+
+  if (pickInput) {
+    ui.inputAsked = true;
+    ui.modal = null;
+    setInputMode(pickInput);
+    startNewMatch();
+    return;
+  }
+
+  if (botChoice) {
+    ui.botEnabled = botChoice !== 'none';
+    if (ui.botEnabled) ui.botPace = botChoice;
+    persistPrefs();
+    render();
     return;
   }
 
@@ -1190,19 +1223,6 @@ appEl.addEventListener('click', (e) => {
       ui.botAdaptive = action === 'bot-adaptive';
       persistPrefs();
       render();
-      break;
-    case 'pace-instant':
-    case 'pace-darts':
-      ui.botPace = action === 'pace-darts' ? 'darts' : 'instant';
-      persistPrefs();
-      render();
-      break;
-    case 'toggle-bot':
-      if (ui.roster.length < 4 || ui.botEnabled) {
-        ui.botEnabled = !ui.botEnabled;
-        persistPrefs();
-        render();
-      }
       break;
     case 'start-match':
       startNewMatch();
