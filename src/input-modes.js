@@ -207,6 +207,7 @@ function ringSegment(r1, r2, a1, a2) {
 export function renderBoardInput(match, { locked, hint }) {
   const cricket = match.mode === 'cricket';
   const parts = [];
+  const hinted = []; // als laatste getekend, anders valt de rand half achter de buurvakken
   BOARD_ORDER.forEach((n, i) => {
     const mid = -90 + i * 18;
     const a1 = mid - 9;
@@ -217,10 +218,11 @@ export function renderBoardInput(match, { locked, hint }) {
       <path class="bd-seg ${kind} ${tone} ${dim} ${isHint(hint, n, m) ? 'hint' : ''}" d="${ringSegment(r1, r2, a1, a2)}" data-hit="${n}:${m}">
         <title>${m === 3 ? 'T' : m === 2 ? 'D' : ''}${n}</title>
       </path>`;
-    parts.push(seg(R.outerBull, R.triple[0], 1, 'single'));
-    parts.push(seg(R.triple[0], R.triple[1], 3, 'ring'));
-    parts.push(seg(R.triple[1], R.double[0], 1, 'single'));
-    parts.push(seg(R.double[0], R.double[1], 2, 'ring'));
+    const add = (r1, r2, m, kind) => (isHint(hint, n, m) ? hinted : parts).push(seg(r1, r2, m, kind));
+    add(R.outerBull, R.triple[0], 1, 'single');
+    add(R.triple[0], R.triple[1], 3, 'ring');
+    add(R.triple[1], R.double[0], 1, 'single');
+    add(R.double[0], R.double[1], 2, 'ring');
     const [lx, ly] = polar(R.label, mid);
     parts.push(`<text class="bd-num ${dim}" x="${lx}" y="${ly}">${n}</text>`);
   });
@@ -229,7 +231,7 @@ export function renderBoardInput(match, { locked, hint }) {
     <div class="board-input ${locked ? 'locked' : ''}">
       <svg viewBox="-122 -122 244 244" role="group" aria-label="Dartbord">
         <circle class="bd-miss" r="122" data-hit="0:1"><title>Mis</title></circle>
-        ${parts.join('')}
+        ${parts.join('')}${hinted.join('')}
         <circle class="bd-seg outer-bull ${isHint(hint, 25, 1) ? 'hint' : ''}" r="${R.outerBull}" data-hit="25:1"><title>Bull</title></circle>
         <circle class="bd-seg bull ${isHint(hint, 25, 2) ? 'hint' : ''}" r="${R.bull}" data-hit="25:2"><title>DBull</title></circle>
       </svg>
