@@ -6,6 +6,7 @@ import {
   createMatch,
   getActiveX01EffectiveScore,
   getPreviousBotTurn,
+  getRematchStarter,
   getThreeDartAverage,
   isMatchOver,
   isPossibleTurnTotal,
@@ -196,7 +197,7 @@ function getEffectiveRoster() {
   return list;
 }
 
-function startNewMatch() {
+function startNewMatch(starterIndex = 0) {
   stopBotTimer();
   const roster = getEffectiveRoster();
   if (!ui.roster.length) {
@@ -217,6 +218,7 @@ function startNewMatch() {
     doubleOut: ui.doubleOut,
     cricketBull: ui.cricketBull,
     bestOf: ui.bestOf,
+    starterIndex,
     players: roster,
   });
   ui.matchSaved = false;
@@ -228,7 +230,7 @@ function startNewMatch() {
   if (ui.wakeLockEnabled) {
     wakeLock.setEnabled(true);
   }
-  render();
+  startBotIfActive();
 }
 
 function commitMatchResultIfNeeded() {
@@ -286,6 +288,13 @@ function scheduleBotStep() {
   }, turnDone ? BOT_PASS_MS : BOT_DART_MS);
 }
 
+/** Is de bot aan de beurt, laat hem dan gooien (direct of pijl voor pijl). Tekent altijd opnieuw. */
+function startBotIfActive() {
+  if (ui.botPace === 'instant') ui.match = playBotsUntilHuman(ui.match);
+  render();
+  scheduleBotStep();
+}
+
 function handleNextTurn() {
   if (!ui.match || ui.match.finished) return;
   // Tijdens de botbeurt betekent dit "overslaan"; pas na de eerste pijl, zodat dubbel tikken niets doet
@@ -302,9 +311,7 @@ function handleNextTurn() {
   ui.totalDraft = '';
 
   // De bot geeft de beurt altijd zelf door; de banner toont wat hij gooide
-  if (ui.botPace === 'instant') ui.match = playBotsUntilHuman(ui.match);
-  render();
-  scheduleBotStep();
+  startBotIfActive();
 }
 
 function handleNextLeg() {
@@ -314,10 +321,7 @@ function handleNextLeg() {
   ui.multiplier = 1;
   ui.totalDraft = '';
   ui.finishPrompt = null;
-  // De bot kan deze leg beginnen
-  if (ui.botPace === 'instant') ui.match = playBotsUntilHuman(ui.match);
-  render();
-  scheduleBotStep();
+  startBotIfActive(); // de bot kan deze leg beginnen
 }
 
 function handleUndo() {
@@ -328,7 +332,8 @@ function handleUndo() {
   ui.multiplier = 1;
   ui.totalDraft = '';
   ui.finishPrompt = null;
-  render();
+  // Begon de bot de wedstrijd, dan kom je bij het begin uit en gooit hij opnieuw
+  startBotIfActive();
 }
 
 /* Beurttotaal */
@@ -1019,7 +1024,7 @@ function renderWinnerModal() {
           </button>
           ${matchOver ? `
             <button class="btn-tonal" data-action="exit-match">Terug naar start</button>
-            <button class="btn-filled" data-action="rematch">Opnieuw spelen</button>
+            <button class="btn-filled" data-action="rematch">${match.players.length > 1 ? `Opnieuw: ${escapeHtml(match.players[getRematchStarter(match)].name)} begint` : 'Opnieuw spelen'}</button>
           ` : `
             <button class="btn-tonal" data-action="request-exit">Stoppen</button>
             <button class="btn-filled" data-action="next-leg">${escapeHtml(`Leg ${match.leg + 1}: ${nextStarter.name} begint`)}</button>
@@ -1359,7 +1364,7 @@ appEl.addEventListener('click', (e) => {
       break;
     case 'rematch':
       commitMatchResultIfNeeded();
-      startNewMatch();
+      startNewMatch(getRematchStarter(ui.match));
       break;
     case 'open-stats':
       ui.modal = 'stats';

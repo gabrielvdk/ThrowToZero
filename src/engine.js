@@ -16,7 +16,7 @@ function emptyTurn() {
   return { darts: [], busted: false, won: false, turnPoints: 0 };
 }
 
-export function createMatch({ mode = '501', doubleOut = true, cricketBull = true, bestOf = 1, players = [] }) {
+export function createMatch({ mode = '501', doubleOut = true, cricketBull = true, bestOf = 1, starterIndex = 0, players = [] }) {
   if (!['101', '301', '501', 'cricket'].includes(mode)) {
     throw new Error(`Onbekend speltype: ${mode}`);
   }
@@ -25,6 +25,7 @@ export function createMatch({ mode = '501', doubleOut = true, cricketBull = true
   }
 
   const startScore = X01_START[mode] ?? 0;
+  const starter = players[starterIndex] ? starterIndex : 0;
 
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -35,8 +36,8 @@ export function createMatch({ mode = '501', doubleOut = true, cricketBull = true
     round: 1,
     leg: 1,
     legsToWin: players.length > 1 ? Math.ceil((Number(bestOf) || 1) / 2) : 1,
-    legStarterIndex: 0,
-    activePlayerIndex: 0,
+    legStarterIndex: starter,
+    activePlayerIndex: starter,
     finished: false, // de leg is uit; zie isMatchOver voor de hele wedstrijd
     winnerIndex: null,
     currentTurn: emptyTurn(),
@@ -70,6 +71,26 @@ function finishLeg(state) {
 export function isMatchOver(state) {
   if (!state.finished || state.winnerIndex === null) return false;
   return state.players[state.winnerIndex].legs >= state.legsToWin;
+}
+
+/**
+ * Wie begint de volgende wedstrijd? De verliezer: minste legs, dan het verst van de winst af.
+ * Bij gelijke stand de eerste na de winnaar.
+ */
+export function getRematchStarter(state) {
+  if (!isMatchOver(state)) return 0;
+  const count = state.players.length;
+  const behind = (p) => (p.x01 ? p.x01.score : -p.cricket.score);
+  let loser = state.winnerIndex;
+  for (let i = 1; i < count; i++) {
+    const idx = (state.winnerIndex + i) % count;
+    const p = state.players[idx];
+    const worst = state.players[loser];
+    if (loser === state.winnerIndex || p.legs < worst.legs || (p.legs === worst.legs && behind(p) > behind(worst))) {
+      loser = idx;
+    }
+  }
+  return loser;
 }
 
 /**

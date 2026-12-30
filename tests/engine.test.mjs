@@ -11,6 +11,7 @@ import {
   nextLeg,
   nextTurn,
   getPreviousBotTurn,
+  getRematchStarter,
   playBotTurn,
   playBotDart,
   playBotsUntilHuman,
@@ -475,4 +476,33 @@ test('Legs: ongedaan maken na de openingsbeurt van de bot gaat terug naar de uit
   assert.equal(s.activePlayerIndex, 0);
   assert.equal(s.round, 1);
   assert.deepEqual(undoToHuman(s), legOver);
+});
+
+test('Nieuwe wedstrijd: de verliezer begint', () => {
+  const make = (names, extra = {}) => createMatch({ mode: '101', doubleOut: false, players: names.map((name) => ({ name })), ...extra });
+  let s = make(['A', 'B']);
+  s.players[0].x01.score = 80;
+  s = winLeg(s);
+  assert.equal(getRematchStarter(s), 1);
+
+  // B begint: ronde telt op als B weer aan de beurt is
+  let r = make(['A', 'B'], { starterIndex: getRematchStarter(s) });
+  assert.equal(r.activePlayerIndex, 1);
+  r = nextTurn(throwDart(r, 1));
+  assert.deepEqual([r.activePlayerIndex, r.round], [0, 1]);
+  r = nextTurn(throwDart(r, 1));
+  assert.deepEqual([r.activePlayerIndex, r.round], [1, 2]);
+
+  // Meer spelers: minste legs, daarna de hoogste reststand, bij gelijk de eerste na de winnaar
+  const three = (legs, scores) => {
+    let m = make(['A', 'B', 'C'], { bestOf: 3 });
+    m.players.forEach((p, i) => { p.legs = legs[i]; p.x01.score = scores[i]; });
+    return getRematchStarter(winLeg(m));
+  };
+  assert.equal(three([1, 1, 0], [80, 90, 10]), 2);
+  assert.equal(three([1, 0, 0], [80, 20, 60]), 2);
+  assert.equal(three([1, 0, 0], [80, 60, 60]), 1);
+
+  assert.equal(getRematchStarter(make(['A', 'B'])), 0, 'nog niet afgelopen');
+  assert.equal(make(['A'], { starterIndex: 3 }).activePlayerIndex, 0, 'ongeldige beginner');
 });
